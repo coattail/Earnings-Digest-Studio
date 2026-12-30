@@ -75,6 +75,16 @@ summary::-webkit-details-marker {display: none}
 summary .icon:last-child {width: 16px}
 details[open] summary .icon:last-child {transform: rotate(180deg)}
 #settings-summary {margin-left: auto; color: var(--muted); font-size: 13px; text-align: right}
+#theme-swatches, #color-chip {display: block; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1px #112f3922; flex: none}
+#theme-swatches {width: 28px; background: linear-gradient(90deg, var(--primary) 60%, var(--secondary) 60%)}
+#theme-field .row, .theme-actions {flex-wrap: wrap}
+.theme-actions {display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 13px; color: var(--muted)}
+.theme-actions button {font-size: inherit}
+.color-picker {position: relative; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: white; border-radius: 7px; color: var(--ink); padding: 7px 10px; font-size: 13px; cursor: pointer}
+.color-picker:has(input:disabled) {opacity: .6; cursor: default}
+.color-picker:focus-within {outline: 3px solid var(--ring); outline-offset: 2px}
+#color-chip {width: 16px; background: var(--teal)}
+#brand-color {position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit}
 .options {margin-top: 8px; background: #eef2ee; padding: 17px; border-radius: 10px; display: grid; gap: 14px}
 .options select {background: white; border: 1px solid var(--border); padding: 8px; border-radius: 7px; max-width: 69%; font-weight: 450}
 .options input[type=file] {display: block; width: 100%; margin: 8px 0 0; color: var(--muted); font-size: 13px}

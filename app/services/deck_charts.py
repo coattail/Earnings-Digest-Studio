@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from html import escape
 
-PALETTE = ["#087f74", "#174866", "#df8d36", "#75b8ad", "#89a5b9", "#b595ba"]
-DARK = "#102f39"
-MINT = "#79edcd"
-GREY = "#516a73"
-NEGATIVE = "#b34d35"
+# The same CSS properties are used by the inline SVG, legend, browser and PDF.
+PALETTE = tuple(f"var(--series-{i})" for i in range(6))
+DARK = "var(--ink)"
+GREY = "var(--muted)"
+POSITIVE = "var(--positive)"
+NEGATIVE = "var(--negative)"
 
 
 def svg(parts, width=730, height=366):
@@ -23,7 +24,7 @@ def text(x, y, label, color=GREY, size=14, weight=500, anchor="middle"):
     return f'<text x="{x:.2f}" y="{y:.2f}" font-size="{size}" text-anchor="{anchor}" font-weight="{weight}" fill="{color}">{escape(str(label))}</text>'
 
 
-def line(x1, y1, x2, y2, color="#d5e2e1", width=1):
+def line(x1, y1, x2, y2, color="var(--rule)", width=1):
     return f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="{color}" stroke-width="{width}"/>'
 
 
@@ -45,17 +46,17 @@ def cover_chart(rows, scale):
     y = lambda v: 315 - 253 * (v - lo) / ((hi - lo) or 1)
     step = 504 / len(rows)
     w = min(74, step * 0.68)
-    parts = [line(8, i, 510, i, "#30535b") for i in (62, 125, 188, 251, 315)]
+    parts = [line(8, i, 510, i, "var(--grid)") for i in (62, 125, 188, 251, 315)]
     for i, v in enumerate(values):
         if v is None:
             continue
         x = 8 + (i + 0.5) * step
-        fill = MINT if i + 1 == len(rows) else "#427875" if i < len(rows) - 4 else "#42b19f"
+        fill = "var(--flare)" if i + 1 == len(rows) else "var(--bar-old)" if i < len(rows) - 4 else "var(--bar-recent)"
         parts.append(rect(x - w / 2, min(y(0), y(v)), w, max(0.5, abs(y(v) - y(0))), fill, 2))
-    parts.append(text(8, 345, rows[0]["period"], "#afcbc8", 15, anchor="start"))
+    parts.append(text(8, 345, rows[0]["period"], "var(--caption)", 15, anchor="start"))
     if len(rows) > 1:
-        parts.append(text(510, 345, rows[-1]["period"], MINT, 15, 600, "end"))
-    parts.append(text(510, max(24, y(values[-1]) - 14), short(values[-1] / scale), "#ffffff", 23, 700, "end"))
+        parts.append(text(510, 345, rows[-1]["period"], "var(--flare)", 15, 600, "end"))
+    parts.append(text(510, max(24, y(values[-1]) - 14), short(values[-1] / scale), "var(--title)", 23, 700, "end"))
     return svg(parts, 520, 360)
 
 
@@ -79,7 +80,7 @@ def trend(rows, keys, scale=1, mode="bar"):
         v = lo + (hi - lo) * k / 4
         parts += [line(76, y(v), 715, y(v)), text(65, y(v) + 5, short(v), size=13, anchor="end")]
     if hi >= 0 >= lo:
-        parts.append(line(76, y(0), 715, y(0), "#94abaf", 1.3))
+        parts.append(line(76, y(0), 715, y(0), "var(--axis)", 1.3))
     for i, r in enumerate(rows):
         x = 76 + step * (i + 0.5)
         if len(rows) <= 12 or (len(rows) - 1 - i) % 2 == 0:
@@ -97,7 +98,7 @@ def trend(rows, keys, scale=1, mode="bar"):
                 col = (
                     color
                     if len(keys) > 1
-                    else (NEGATIVE if v < 0 else color if i == len(rows) - 1 else "#8dc8bd")
+                    else (NEGATIVE if v < 0 else color if i == len(rows) - 1 else "var(--history)")
                 )
                 parts.append(
                     rect(
@@ -135,14 +136,14 @@ def waterfall(labels, amounts, scale):
     lo, hi = min(values), max(values)
     y = lambda v: 298 - 246 * (v - lo) / ((hi - lo) or 1)
     step = 700 / len(legs)
-    parts = [line(10, y(0), 720, y(0), "#a3b8bb")]
+    parts = [line(10, y(0), 720, y(0), "var(--axis)")]
     for i, (a, b) in enumerate(legs):
         x = 15 + (i + 0.5) * step
         final = i == len(legs) - 1
         total = i == 0 or final
-        color = DARK if total else NEGATIVE if b < a else PALETTE[0]
+        color = DARK if total else NEGATIVE if b < a else POSITIVE
         if not final:
-            parts.append(line(x, y(b), x + step, y(b), "#89a9a6", 1.5))
+            parts.append(line(x, y(b), x + step, y(b), "var(--axis)", 1.5))
         parts.append(rect(x - 0.33 * step, min(y(a), y(b)), 0.66 * step, max(abs(y(b) - y(a)), 1), color))
         label = ("+" if not total and amounts[i] > 0 else "") + short(amounts[i] / scale)
         parts.append(text(x, min(y(a), y(b)) - 12, label, color, 18, 650))

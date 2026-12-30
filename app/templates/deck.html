@@ -4,15 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ company.name }} · {{ period }} 季度业绩报告</title>
-<style>{{ css|safe }}</style>
+<style>
+:root{ {% for key,value in colors.items() %}--{{ key }}:{{ value }};{% endfor %} }
+{{ css|safe }}
+</style>
 </head>
 <body class="deck">
 {% if preview_id %}
 <nav><a href="/">← 新建报告</a><span>{{ company.name }} · {{ period }}</span><a href="/api/decks/{{ preview_id }}/download.html" download>保存 HTML</a><a class="export" href="/api/decks/{{ preview_id }}/download.pdf" download>下载 PDF</a></nav>
 {% endif %}
-<main>
+<main class="style-{{ brand.style }}" data-brand="{{ brand.primary }}" data-theme="{{ 'custom' if brand.custom else 'matched' if brand.matched else 'derived' }}">
 {% for p in pages %}
 <section class="page {{ p.kind }}" id="p{{ loop.index }}">
+  {% if p.kind == "cover" %}{% include "deck_cover_art.html" %}{% endif %}
   <header>
     <div class="brand"><i></i><i></i><i></i></div>
     {% if p.kind=='cover' %} EARNINGS DIGEST <span class="push">{{ period[:4] }} {{ period[4:] }}</span>
@@ -21,13 +25,13 @@
   {% if p.kind=='cover' %}
     <div class="hero">
       <div class="intro">
-        <div class="over">{{ company.ticker or cur.currency }}{% if fiscal %} &nbsp; / &nbsp; {{ fiscal }}{% endif %}</div>
+        <div class="over">{% if company.english_name and company.english_name != company.name and company.english_name|length <= 25 %}{{ company.english_name }} &nbsp; / &nbsp; {% endif %}{{ company.ticker or cur.currency }}{% if fiscal %} &nbsp; / &nbsp; {{ fiscal }}{% endif %}</div>
         <h1 class="{{ 'long' if company.name|length > 17 else 'medium' if company.name|length>8 else '' }}">{{ company.name }}</h1>
         <h2>{{ p.chapter }}</h2>
         <p>{% if cur.get("end") %}截至 {{ cur.end }}{% else %}{{ period }}{% endif %} &nbsp; · &nbsp; {{ source }}</p>
       </div>
       <div class="hero-plot">
-        <div>营业收入 &nbsp; / &nbsp; {{ unit }}</div>
+        <div>{{ p.metrics[0][0] }} &nbsp; / &nbsp; {{ unit }}</div>
         {{ p.chart|safe }}
       </div>
     </div>

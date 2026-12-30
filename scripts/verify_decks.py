@@ -26,13 +26,20 @@ def main():
             ("NVDA", "2021Q4", None),  # Seven source links, including later comparative filings.
         ]
         for company, period, source in cases:
-            result = run(company, period, 12, csv_path=source)
+            color = "#7143AE" if source else ""
+            result = run(company, period, 12, csv_path=source, brand_color=color)
             pdf = PdfReader(result["pdf_path"])
             assert len(pdf.pages) == result["page_count"] >= 12
             assert all(len(page.extract_text().strip()) > 20 for page in pdf.pages)
             html = Path(result["html_path"]).read_text(encoding="utf-8")
             assert "Namespace(" not in html and period in html
-            if not source:
+            brand = result["theme"]
+            assert f'--primary:{brand["primary"]};' in html
+            assert f'class="style-{brand["style"]}"' in html
+            if source:
+                assert brand["custom"] and brand["primary"] == color
+            else:
+                assert brand["matched"] and not brand["custom"]
                 assert any(page.get("/Annots") for page in pdf.pages)
             if company == "英伟达":
                 assert "681.27" in pdf.pages[0].extract_text()

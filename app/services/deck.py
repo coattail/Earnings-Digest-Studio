@@ -8,7 +8,8 @@ from datetime import date
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 
 from ..config import STATIC_DIR, TEMPLATES_DIR
-from .deck_charts import PALETTE, cover_chart, trend, waterfall
+from .deck_charts import NEGATIVE, PALETTE, POSITIVE, cover_chart, trend, waterfall
+from .deck_theme import identify, tokens
 
 LABEL = {
     "revenue": "营业收入",
@@ -208,10 +209,11 @@ def _links(series, cur, history):
     return links
 
 
-def build_model(series, window=12):
+def build_model(series, window=12, brand_color=""):
     by = analyze(series["rows"])
     cur = by[max(by)]
     period, company = cur["period"], series["company"]
+    brand = identify(company, brand_color)
     history = [by.get(shift(period, i), dict(period=shift(period, i))) for i in range(1 - window, 1)]
     while len(history) > 1 and "revenue" not in history[0]:
         history.pop(0)
@@ -325,7 +327,7 @@ def build_model(series, window=12):
             title,
             subtitle,
             chart=waterfall(steps, values, scale),
-            legend=[("增加", PALETTE[0]), ("减少", "#b34d35")],
+            legend=[("增加", POSITIVE), ("减少", NEGATIVE)],
             unit=unit,
             notes=notes,
         )
@@ -787,6 +789,8 @@ def build_model(series, window=12):
                 )
     return dict(
         pages=pages,
+        brand=brand,
+        colors=tokens(brand),
         company=company,
         cur=cur,
         unit=unit,

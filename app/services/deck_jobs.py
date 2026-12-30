@@ -136,8 +136,8 @@ def _run(job: dict, refresh: bool, content: bytes | None) -> None:
             source=data["source"],
             source_state=data["state"],
         )
-        model = build_model(data, job["history_window"])
-        update(65, "正在排版报告与图表…", page_count=len(model["pages"]))
+        model = build_model(data, job["history_window"], job["brand_color"])
+        update(65, "正在排版报告与图表…", page_count=len(model["pages"]), theme=model["brand"].info())
         html = render(model)
         preview = render(model, preview_id=job_id)
         EXPORT_DIR.mkdir(parents=True, exist_ok=True)
@@ -171,7 +171,9 @@ def _run(job: dict, refresh: bool, content: bytes | None) -> None:
         _CAPACITY.release()
 
 
-def submit(company: str, period: str, window: int, refresh: bool, content: bytes | None) -> dict:
+def submit(
+    company: str, period: str, window: int, refresh: bool, content: bytes | None, brand_color: str = ""
+) -> dict:
     if not _CAPACITY.acquire(blocking=False):
         raise QueueFull
     job = dict(
@@ -180,6 +182,7 @@ def submit(company: str, period: str, window: int, refresh: bool, content: bytes
         message="已加入生成队列。",
         progress=0,
         company=company,
+        brand_color=brand_color,
         quarter=period,
         history_window=window,
         _pid=os.getpid(),
