@@ -134,6 +134,21 @@ class DeckApiTest(unittest.TestCase):
         self.assertEqual(self.client.get(previous["pdf_download_url"]).status_code, 200)
         self.assertEqual(self.client.get(f"{DECKS}/{failed['id']}/preview").status_code, 404)
 
+    def test_color_preview_and_export_agree(self):
+        info = self.client.get("/api/deck-theme", params={"company": "英伟达"}).json()
+        self.assertEqual(info["primary"], "#76B900")
+        self.assertTrue(info["matched"])
+        self.assertFalse(self.client.get("/api/deck-theme", params={"company": "样本企业甲"}).json()["matched"])
+        rejected = self.client.post(DECKS, data=dict(FORM, brand_color="#123456;}"))
+        self.assertEqual(rejected.status_code, 400)
+        self.assertFalse(self.client.get(DECKS).json()["items"])
+        custom = self.wait_for(self.submit(dict(FORM, brand_color="#123abc")))
+        self.assertTrue(custom["theme"]["custom"])
+        for key in ("preview_url", "html_download_url"):
+            self.assertIn("--primary:#123ABC;", self.client.get(custom[key]).text)
+        self.assertIn("--primary:#123ABC;", self.export.call_args.args[1])
+        self.assertEqual(self.wait_for(self.submit())["theme"], info)
+
     def test_capacity_and_incomplete_files(self):
         entered, release = Event(), Event()
 

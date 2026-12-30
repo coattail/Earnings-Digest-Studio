@@ -9,7 +9,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.routing import APIRoute
 
-from .services import deck_jobs
+from .services import deck_jobs, deck_theme
 from .services.company_search import search_companies
 from .services.deck_data import MAX_UPLOAD, TEMPLATE
 from .services.deck_data import quarter as normalize_quarter
@@ -40,6 +40,11 @@ def search(q: str = Query(default="", max_length=200)) -> dict:
     return {"companies": search_companies(q.strip())}
 
 
+@router.get("/deck-theme")
+def deck_theme_preview(company: str = Query(..., min_length=1, max_length=200)) -> dict:
+    return deck_theme.identify(company.strip()).info()
+
+
 @router.get("/template.csv")
 def template() -> Response:
     return Response(
@@ -55,6 +60,7 @@ def submit_deck(
     quarter: str = Form(...),
     history_window: int = Form(default=12, ge=8, le=16),
     force_refresh: bool = Form(False),
+    brand_color: str = Form(""),
     file: Optional[UploadFile] = File(None),
 ) -> dict:
     company = company.strip()
@@ -62,6 +68,8 @@ def submit_deck(
         raise HTTPException(400, "请输入 1 至 160 个字符的公司名称或股票代码。")
     try:
         period = normalize_quarter(quarter)
+        if brand_color:
+            brand_color = deck_theme.validate_color(brand_color)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     content = None
@@ -74,7 +82,7 @@ def submit_deck(
         if len(content) > MAX_UPLOAD:
             raise HTTPException(413, "文件过大，CSV 上限为 2 MB。")
     try:
-        return deck_jobs.submit(company, period, history_window, force_refresh, content)
+        return deck_jobs.submit(company, period, history_window, force_refresh, content, brand_color)
     except deck_jobs.QueueFull as exc:
         raise HTTPException(429, "生成队列已满，请稍后再试。", headers={"Retry-After": "5"}) from exc
 

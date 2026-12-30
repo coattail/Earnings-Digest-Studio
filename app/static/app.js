@@ -61,6 +61,12 @@ function bootStudio() {
   const popup = $("#suggestions");
   const example = $("#use-example");
   let selected = null;
+  const brandColor = $("#brand-color");
+  const themeReset = $("#theme-reset");
+  const swatches = $("#theme-swatches");
+  let themeTimer, themeController, activeTheme;
+  let customColor = "";
+  let themeKey = "";
 
   for (const button of document.querySelectorAll("[data-help]")) {
     button.addEventListener("click", () => $("#guide").showModal());
@@ -116,6 +122,60 @@ function bootStudio() {
     }
   }
 
+  function companyQuery() {
+    return (mode.value === "csv" ? selected?.name : selected?.ticker) || company.value.trim();
+  }
+
+  function paintTheme(message = "自动匹配公司") {
+    const color = customColor || activeTheme?.primary;
+    brandColor.value = color || "#006d60";
+    brandColor.disabled = !themeKey;
+    themeReset.hidden = !customColor;
+    $("#color-chip").style.backgroundColor = brandColor.value;
+    swatches.hidden = !color || mode.value === "legacy";
+    swatches.style.setProperty("--primary", brandColor.value);
+    swatches.style.setProperty("--secondary", customColor || activeTheme?.secondary || brandColor.value);
+    $("#theme-status").textContent = customColor ? customColor.toUpperCase() :
+      activeTheme ? (activeTheme.matched ? "公司配色" : "自动衍生配色") : message;
+  }
+
+  function syncTheme() {
+    const classic = mode.value === "legacy";
+    $("#theme-field").hidden = classic;
+    const query = classic ? "" : companyQuery();
+    const key = query ? mode.value + "/" + query : "";
+    if (key === themeKey) return;
+    themeKey = key;
+    clearTimeout(themeTimer);
+    themeController?.abort();
+    activeTheme = null;
+    customColor = "";
+    paintTheme(query ? "匹配中…" : "自动匹配公司");
+    if (!query) return;
+    themeTimer = setTimeout(async () => {
+      themeController = new AbortController();
+      const { signal } = themeController;
+      try {
+        const data = await request("/api/deck-theme?company=" + encodeURIComponent(query), { signal });
+        if (signal.aborted) return;
+        if ([data.primary, data.secondary].every(c => /^#[0-9A-F]{6}$/i.test(c))) activeTheme = data;
+        paintTheme();
+      } catch {
+        if (!signal.aborted) paintTheme("生成时匹配");
+      }
+    }, selected ? 0 : 240);
+  }
+
+  brandColor.addEventListener("input", () => {
+    customColor = brandColor.value;
+    paintTheme();
+  });
+  themeReset.addEventListener("click", () => {
+    customColor = "";
+    paintTheme();
+    setStatus();
+  });
+
   function syncSettings() {
     const local = mode.value === "csv";
     $("#csv-fields").hidden = !local;
@@ -126,6 +186,7 @@ function bootStudio() {
     company.placeholder = local ? "输入要显示在报告上的公司名称" : "搜索美股、港股或 A 股公司";
     const source = { public: "公开财报", csv: "CSV", legacy: "经典版" }[mode.value];
     $("#settings-summary").textContent = source + " · " + history.value + " 个季度" + (!local && refresh.checked ? " · 刷新" : "");
+    syncTheme();
     legacyPeriods();
   }
   syncSettings();
@@ -163,6 +224,8 @@ function bootStudio() {
     selected = item;
     company.value = value;
     $("#clear").hidden = !value;
+    syncTheme();
+    showCompanyExample();
     setStatus();
     legacyPeriods();
   }
@@ -213,6 +276,8 @@ function bootStudio() {
   company.addEventListener("input", (event) => {
     selected = null;
     setStatus();
+    syncTheme();
+    showCompanyExample();
     $("#clear").hidden = !company.value;
     legacyPeriods();
     if (!event.isComposing) scheduleSearch();
@@ -251,13 +316,18 @@ function bootStudio() {
     samples.forEach((slide, index) => slide.toggleAttribute("hidden", index !== sampleIndex));
     $("#sample-index").textContent = (sampleIndex + 1) + " / " + samples.length;
   }
+  function showCompanyExample() {
+    const query = (selected?.ticker || company.value.trim()).toUpperCase();
+    const index = [...samples].findIndex(({ dataset }) => query === dataset.name || query === dataset.code);
+    if (index >= 0) flip(index - sampleIndex);
+  }
   $("#prev").addEventListener("click", () => flip(-1));
   $("#next").addEventListener("click", () => flip(1));
   example.addEventListener("click", () => {
     mode.value = "public";
     refresh.checked = false;
     setQuarter("2025Q4");
-    chooseCompany("NVDA");
+    chooseCompany(samples[sampleIndex].dataset.code);
     syncSettings();
     $("#generate-button").focus();
   });
@@ -385,6 +455,7 @@ function bootStudio() {
     body.set("history_window", history.value);
     body.set("force_refresh", String(mode.value !== "csv" && refresh.checked));
     if (mode.value === "csv") body.set("file", csv.files[0]);
+    if (customColor) body.set("brand_color", customColor);
     return request("/api/decks", { method: "POST", body });
   }
 
@@ -455,8 +526,15 @@ function bootStudio() {
       csv.focus();
       return;
     }
-    const name = mode.value === "csv" ? selected?.name : selected?.ticker;
-    run(() => startJob(name || company.value.trim()));
+    const name = companyQuery();
+    run(async () => {
+      const job = await startJob(name);
+      if (customColor) {
+        customColor = "";
+        paintTheme();
+      }
+      return job;
+    });
   });
   loadRecords();
 }

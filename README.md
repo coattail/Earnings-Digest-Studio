@@ -2,6 +2,17 @@
 
 输入公司名称或证券代码，选择自然季度，生成中文横版财报。网页可预览、下载 16:9 PDF 和保存离线 HTML。无需模型密钥。
 
+![英伟达、腾讯控股与贵州茅台的季度财报封面](docs/company-themes.png)
+
+## 公司风格
+
+新版默认随公司匹配主色、辅助色和版式。输入代码或从候选列表选择公司后，可以在「报告设置」查看色样。预览、离线 HTML 和 PDF 使用相同的封面、图表和表格配色。首页三张封面是固定季度的示例。
+
+- **公司配色**。内置 743 个证券代码的参考配色，包括部分跨市场上市的同一企业。9 类设计涵盖电路、流线、传统、极简、动感、金融、四色、零售和影音。配色以品牌视觉为参考，报告由工作室独立制作，未经各公司官方认证。
+- **自动衍生配色**。未收录的公司按名称中的行业线索选取风格，结合证券代码或名称稳定分配颜色。这个过程只在本地进行，不访问外部品牌服务。
+- **自选主色**。点击「报告设置」里的色块，自选色仅用于本次报告，也可以点「恢复自动」。系统会为文字与图表调整明暗，增减项保留正负号和独立的颜色。CSV 导入可以按公司名称匹配风格，财务数据仅来自上传文件。
+- **扩展风格库**。按已有格式编辑 [美股等市场](app/data/brands_us.csv) 或 [沪深北港](app/data/brands_asia.csv) 的代码、两种六位十六进制色值、风格与显示名。重启后新任务生效。已归档的报告保持原版，重新生成可应用新风格。
+
 ## 快速开始
 
 建议使用 Python 3.11 或 3.12。macOS 可运行项目中的 **启动财报工作室.command**，也可以手动启动。
@@ -28,7 +39,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 python -m app.cli 英伟达 2025Q4
 python -m app.cli "腾讯控股" "2025 年第四季度" --history-window 16
 python -m app.cli 600519.SS 2025Q4 --force-refresh
-python -m app.cli "示例企业" 2025Q4 --csv quarterly.csv
+python -m app.cli "示例企业" 2025Q4 --csv quarterly.csv --brand-color "#7143AE"
 ```
 
 输出 JSON 包含 PDF 和 HTML 绝对路径、报告页数、公司、来源、任务 ID 和本地服务的相对路径。每次生成单独存档，同公司同季度的旧文件不会被覆盖。项目内的 [Codex 技能](skills/earnings-digest-pdf-reporter/SKILL.md) 也可调用新版流程。
@@ -78,8 +89,9 @@ period,currency,revenue,net_income,operating_cash_flow,capex
 ## API 和验证
 
 - `GET /api/companies?q=微软` 检索名称与代码。
-- `POST /api/decks` 接收表单字段 `company`、`quarter`，可选 `history_window`、`force_refresh`、`file`，返回 HTTP 202 和任务 ID。
-- `GET /api/decks/{id}` 查询进度，完成后返回 `preview_url`、`pdf_download_url`、`html_download_url`。失败时提供 `error`。服务重启后未完成的任务需重新提交。
+- `GET /api/deck-theme?company=NVDA` 返回配色、风格及是否匹配风格库。
+- `POST /api/decks` 接收表单字段 `company`、`quarter`，可选 `history_window`、`force_refresh`、`file`、`brand_color`，返回 HTTP 202 和任务 ID。
+- `GET /api/decks/{id}` 查询进度，完成后返回 `theme`、`preview_url`、`pdf_download_url`、`html_download_url`。失败时提供 `error`。服务重启后未完成的任务需重新提交。
 - `GET /api/decks` 列出最近任务。每个进程同时执行两个导出，排队及执行总数限制为八个。
 - [本机交互式 API 文档](http://127.0.0.1:8765/docs) 和 [经典版工作流](docs/classic.md) 提供更多细节。经典版保留原有专用公司解析器、IR 材料和电话会附件接口，覆盖范围与新版不同。
 

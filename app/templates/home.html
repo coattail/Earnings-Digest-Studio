@@ -85,7 +85,7 @@
               <p id="legacy-quarters" class="note" hidden></p>
             </fieldset>
             <details id="settings-panel">
-              <summary>{{ icon("settings") }}报告设置<span id="settings-summary"></span>{{ icon("down") }}</summary>
+              <summary>{{ icon("settings") }}报告设置<span id="settings-summary"></span><span id="theme-swatches" aria-hidden="true" hidden></span>{{ icon("down") }}</summary>
               <div class="options">
                 <label class="row">数据来源
                   <select id="mode">
@@ -114,6 +114,19 @@
                     {% endfor %}
                   </select>
                 </label>
+                <div id="theme-field">
+                  <div class="row">
+                    <label for="brand-color">报告配色</label>
+                    <div class="theme-actions">
+                      <span id="theme-status" role="status">自动匹配公司</span>
+                      <button type="button" class="link" id="theme-reset" hidden>恢复自动</button>
+                      <label class="color-picker">
+                        <span id="color-chip"></span>自选主色
+                        <input type="color" id="brand-color" aria-label="自选本次报告主色" value="#006D60" disabled>
+                      </label>
+                    </div>
+                  </div>
+                </div>
                 <label id="refresh-field"><input id="force-refresh" type="checkbox">强制刷新官方源</label>
               </div>
             </details>
@@ -132,73 +145,78 @@
 
       <aside class="sample" aria-label="财报示例">
         <div class="sheets">
-          {# Sample figures in USD 100M from the bundled NVIDIA time series, 2023Q1 to 2025Q4. #}
-          {% set revenue = [71.92,135.07,181.20,221.03,260.44,300.40,350.82,393.31,440.62,467.43,570.06,681.27] %}
-          {% set earnings = [20.43,61.88,92.43,122.85,148.81,165.99,193.09,220.91,187.75,264.22,319.10,429.60] %}
-          <svg viewBox="0 0 760 428" role="img" aria-label="英伟达 2025 年第四季度业绩示例，营收 681.27 亿美元，净利润 429.60 亿美元">
+          {# Illustrative covers. Revenue from 2023Q1 to 2025Q4, in USD/CNY 100M.
+             Separate fixed snapshots keep the figures independent of the active form. #}
+          {% set covers = [
+            ('NVDA','英伟达','NVIDIA','亿美元','SEC Companyfacts',
+             '#0a0c0b','#1a2514','#76B900','#ade248',
+             [71.92,135.07,181.20,221.03,260.44,300.40,350.82,393.31,440.62,467.43,570.06,681.27],
+             [('营业收入','681.27','+73.2%'),('净利润','429.60','+94.5%'),('净利率','63.1%','+6.9 个百分点')]),
+            ('0700.HK','腾讯控股','TENCENT','亿元人民币','Stock Analysis',
+             '#00236f','#0052D9','#00A4FF','#94efff',
+             [1499.86,1492.08,1546.25,1551.96,1595.01,1611.17,1671.93,1724.46,1800.22,1845.04,1928.69,1943.71],
+             [('营业收入','1,943.71','+12.7%'),('净利润','582.60','+13.5%'),('净利率','30.0%','+0.2 个百分点')]),
+            ('600519.SS','贵州茅台','KWEICHOW MOUTAI','亿元人民币','东方财富',
+             '#680e1d','#a61a28','#C99A49','#ffdf9f',
+             [393.79,316.08,343.29,452.44,464.85,369.66,396.71,510.22,514.43,396.50,398.10,411.50],
+             [('营业总收入','411.50','-19.3%'),('归母净利润','176.93','-30.3%'),('归母净利率','43.0%','-6.8 个百分点')])
+          ] %}
+          {% for ticker,name,english,unit,source,dark,light,primary,highlight,revenue,metrics in covers %}
+          {% set slide = loop.index %}
+          <svg viewBox="0 0 760 428" role="img" data-code="{{ ticker }}" data-name="{{ name }}"
+               aria-label="{{ name }} 2025 年第四季度业绩示例，{{ metrics[0][0] }} {{ metrics[0][1] }} {{ unit }}，{{ metrics[1][0] }} {{ metrics[1][1] }} {{ unit }}" {% if not loop.first %}hidden{% endif %}>
             <defs>
-              <linearGradient id="paper" x2="1" y2=".4">
-                <stop stop-color="#0c2636"/><stop offset="1" stop-color="#103f47"/>
+              <linearGradient id="paper-{{ slide }}" x2="1" y2=".4">
+                <stop stop-color="{{ dark }}"/><stop offset="1" stop-color="{{ light }}"/>
               </linearGradient>
-              <linearGradient id="tint" x2="0" y2="1">
-                <stop stop-color="#52e3bd"/><stop offset="1" stop-color="#158f87" stop-opacity=".3"/>
+              <linearGradient id="bars-{{ slide }}" x2="0" y2="1">
+                <stop stop-color="{{ primary }}"/><stop offset="1" stop-color="{{ primary }}" stop-opacity=".42"/>
               </linearGradient>
             </defs>
-            <rect width="760" height="428" fill="url(#paper)"/>
+            <rect width="760" height="428" fill="url(#paper-{{ slide }})"/>
+            {% if ticker == 'NVDA' %}
+            <path fill="{{ primary }}" d="M0 0h222l-7 7H0z"/>
+            <path d="M500 0l-60 60h-92l-42 42M535 0l-73 73h-98l-42 42M563 0l-86 86h-90l-42 42" fill="none" stroke="{{ primary }}" stroke-opacity=".23"/>
+            {% elif ticker == '0700.HK' %}
+            {% for i in range(9) %}
+            <path d="M-10 {{ 90+i*5 }} Q220 {{ 4+i*8 }} 433 {{ 98+i*6 }} T780 {{ 45+i*5 }}" fill="none" stroke="{{ primary }}" stroke-opacity=".36"/>
+            {% endfor %}
+            {% else %}
+            <rect x="12" y="12" width="736" height="404" fill="none" stroke="{{ primary }}"/>
+            <path d="M12 34h22V12M726 12v22h22M12 394h22v22M726 416v-22h22" fill="none" stroke="{{ primary }}"/>
+            {% endif %}
             <g font-size="15" letter-spacing="2" font-weight="600">
-              <path fill="#61e4bd" d="M39 42h5v9h-5zM47 37h5v14h-5zM55 32h5v19h-5z"/>
+              <path fill="{{ highlight }}" d="M39 42h5v9h-5zM47 37h5v14h-5zM55 32h5v19h-5z"/>
               <text x="74" y="48">EARNINGS DIGEST</text>
-              <text x="720" y="48" text-anchor="end" fill="#90e6ce">2025 Q4</text>
+              <text x="720" y="48" text-anchor="end" fill="{{ highlight }}">2025 Q4</text>
             </g>
-            <path d="M39 74H721M39 309H721" stroke="#ffffff" stroke-opacity=".22"/>
-            <text x="37" y="160" font-size="55" font-weight="650" letter-spacing="1">英伟达</text>
-            <text x="39" y="216" font-size="36" font-weight="500">季度业绩报告</text>
-            <text x="41" y="261" fill="#a8c8cb" letter-spacing="2" font-size="16">NVIDIA　/　NVDA</text>
+            <path d="M39 74H721M39 309H721" stroke="{{ highlight }}" stroke-opacity=".42"/>
+            <g {% if ticker == '600519.SS' %}font-family="Songti SC, SimSun, serif"{% endif %}>
+              <text x="37" y="149" font-size="54" font-weight="650" letter-spacing="1">{{ name }}</text>
+              <text x="39" y="214" font-size="34" font-weight="500">季度业绩报告</text>
+            </g>
+            <text x="41" y="252" fill="{{ highlight }}" letter-spacing="1.3" font-size="15">{{ english }}　/　{{ ticker }}</text>
+            <text x="41" y="277" fill-opacity=".78" font-size="14">{{ source }}</text>
             <g transform="translate(345,104)">
-              {% for j in range(5) %}
-              <path d="M0 {{ j*39+4 }}h376" stroke="#a8c8cb" stroke-opacity=".18" stroke-dasharray="2,4"/>
+              <text x="0" y="12" fill-opacity=".86" font-size="14">近 12 季{{ metrics[0][0] }} · {{ unit }}</text>
+              {% for j in range(4) %}
+              <path d="M0 {{ j*43+31 }}h376" stroke="white" stroke-opacity=".22" stroke-dasharray="2,4"/>
               {% endfor %}
+              {% set scale = 129 / (revenue|max) %}
               {% for value in revenue %}
-              <rect x="{{ loop.index0*32 + 2 }}" y="{{ 160-value*0.23 }}" width="20" height="{{ value*0.23 }}" rx="1.5" fill="url(#tint)" opacity="{{ 0.5 + loop.index0*0.045 }}"/>
+              <rect x="{{ loop.index0*32 + 2 }}" y="{{ 160-value*scale }}" width="20" height="{{ value*scale }}" rx="{{ 3 if ticker == '0700.HK' else 0 }}" fill="{{ highlight if loop.last else 'url(#bars-' ~ slide ~ ')' }}" opacity="{{ 0.65 + loop.index0*0.031 }}"/>
               {% endfor %}
-              <polyline points="{% for val in earnings %}{{ loop.index0*32+12 }},{{ 160-val*0.23 }} {% endfor %}" stroke="#f7cf83" stroke-width="2.5" fill="none"/>
-              {% for val in earnings %}
-              <circle cx="{{ loop.index0*32+12 }}" cy="{{ 160-val*0.23 }}" r="3.5" fill="#ffe2a0"/>
+              {% for year in [2023,2024,2025] %}
+              <text x="{{ loop.index0*128+60 }}" y="182" font-size="13" fill-opacity=".82" text-anchor="middle">{{ year }}</text>
               {% endfor %}
-              <g fill="#bfd4d6" font-size="13">
-                <text x="0" y="23">近 12 季</text>
-                {% for year in [2023,2024,2025] %}
-                <text x="{{ loop.index0*128+60 }}" y="182" text-anchor="middle">{{ year }}</text>
-                {% endfor %}
-                <rect x="0" y="37" width="9" height="9" fill="#3cb9a6"/>
-                <text x="15" y="46">营收</text>
-                <path d="M52 42h12" stroke="#f7cf83" stroke-width="2.5"/>
-                <text x="70" y="46">净利润</text>
-              </g>
             </g>
-            {% for label, value, yoy in [('营收 / 亿美元','681.27','+73.2%'), ('净利润 / 亿美元','429.60','+94.5%'), ('净利率','63.1%','+6.9 个百分点')] %}
+            {% for label,value,yoy in metrics %}
             <g transform="translate({{ 40+loop.index0*230 }},343)">
-              <text fill="#acc9ce" font-size="16">{{ label }}</text>
+              <text fill-opacity=".8" font-size="16">{{ label }}{% if not loop.last %} / {{ unit }}{% endif %}</text>
               <text y="43" font-size="30" font-weight="600">{{ value }}</text>
-              <text x="{{ 115 if not loop.last else 101 }}" y="42" font-size="14" fill="#77e5c3">同比 {{ yoy }}</text>
+              <text x="{{ 137 if value|length > 6 else 115 if not loop.last else 101 }}" y="42" font-size="14" fill="{{ highlight }}">同比 {{ yoy }}</text>
             </g>
             {% endfor %}
-          </svg>
-          {% for page, title, values, color, scale in [(2,'营收同比增长 73.2%',revenue,'#007d70',0.32),(3,'净利润同比增长 94.5%',earnings,'#ab6210',0.5)] %}
-          <svg viewBox="0 0 760 428" role="img" aria-label="英伟达{{ title }}" hidden>
-            <rect width="760" height="428" fill="#fffefa"/>
-            <g fill="#113544">
-              <text x="40" y="47" font-size="16" font-weight="600" letter-spacing="2">NVDA　/　2025 Q4</text>
-              <text x="720" y="47" font-size="16" text-anchor="end" fill="{{ color }}">0{{ page }}</text>
-              <path d="M40 66H720M40 361H720" stroke="#c8d6d9"/>
-              <text x="38" y="118" font-size="36" font-weight="650">{{ title }}</text>
-              <text x="40" y="154" font-size="16" fill="#566c73">近 12 季 · 亿美元</text>
-              {% for val in values %}
-              <rect x="{{ loop.index0*57+43 }}" y="{{ 360-val*scale }}" width="43" height="{{ val*scale }}" rx="2" fill="{{ color }}" opacity="{{ 1 if loop.last else 0.36 + loop.index0*0.03 }}"/>
-              <text x="{{ loop.index0*57+64 }}" y="{{ 351-val*scale }}" font-size="15" text-anchor="middle">{{ "%.1f"|format(val) }}</text>
-              <text x="{{ loop.index0*57+64 }}" y="389" font-size="14" text-anchor="middle" fill="#5c7679">{{ 23 + loop.index0//4 }}Q{{ (loop.index0%4)+1 }}</text>
-              {% endfor %}
-            </g>
           </svg>
           {% endfor %}
         </div>
@@ -230,8 +248,10 @@
     <p>以最接近财报期末的自然季度为准。例如，英伟达截至 2026 年 1 月 25 日的财季归入 2025 Q4。使用财报数据时，请先确认该季度已披露。</p>
     <h3>使用自有数据</h3>
     <p>其他市场和未上市公司可使用<a class="link" href="/api/template.csv" download> CSV 模板</a>。保留表头，替换为单家公司的各季度数据，再点击「导入 CSV」。必填列包括 period、currency、revenue 和 net_income。金额按原币填写，1000000 代表一百万。</p>
+    <h3>报告配色</h3>
+    <p>选择公司后，打开「报告设置」可查看公司配色。没有预设的公司会自动生成配色。也可自选本次报告的主色，内文和图表会根据可读性调整深浅。经典版使用原有配色。</p>
     <h3>生成与下载</h3>
-    <p>离线试用可点击「填入示例」选择 NVDA 2025 Q4。报告生成后可预览或下载。最近生成的记录可在本机再次访问。需要补充电话会文字稿时，在报告设置中选择经典版。</p>
+    <p>翻到英伟达示例并点击「填入示例」，即可离线试用 NVDA 2025 Q4。报告生成后可预览或下载。最近生成的记录可在本机再次访问。需要补充电话会文字稿时，在报告设置中选择经典版。</p>
   </dialog>
 </body>
 </html>
