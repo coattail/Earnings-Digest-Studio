@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 import app.services.official_materials as official_materials
@@ -361,6 +362,16 @@ class IsolatedCase(unittest.TestCase):
                                       "EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE": "0"})
         env.start()
         self.addCleanup(env.stop)
+        # Resolver tests temporarily enable discovery with fixture responses.
+        # Keep unmocked IR, sitemap, archive and SEC fallbacks offline too.
+        # FastAPI's in-process TestClient uses a separate ASGI transport.
+        offline = patch.object(
+            httpx.HTTPTransport,
+            "handle_request",
+            side_effect=httpx.ConnectError("No live HTTP requests during unit tests"),
+        )
+        offline.start()
+        self.addCleanup(offline.stop)
         original = DATA_DIR
         for module_name, module in list(sys.modules.items()):
             if module_name != __name__ and not module_name.startswith(("app.", "scripts.")):
