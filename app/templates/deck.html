@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ company.name }} · {{ period }} 季度业绩报告</title>
+<style>{{ css|safe }}</style>
+</head>
+<body class="deck">
+{% if preview_id %}
+<nav><a href="/">← 新建报告</a><span>{{ company.name }} · {{ period }}</span><a href="/api/decks/{{ preview_id }}/download.html" download>保存 HTML</a><a class="export" href="/api/decks/{{ preview_id }}/download.pdf" download>下载 PDF</a></nav>
+{% endif %}
+<main>
+{% for p in pages %}
+<section class="page {{ p.kind }}" id="p{{ loop.index }}">
+  <header>
+    <div class="brand"><i></i><i></i><i></i></div>
+    {% if p.kind=='cover' %} EARNINGS DIGEST <span class="push">{{ period[:4] }} {{ period[4:] }}</span>
+    {% else %}<span>{{ p.chapter }}</span><span class="hname">{{ company.ticker or company.name }}</span><span class="push">{{ period }} &nbsp; / &nbsp; {{ fiscal or cur.currency }}</span>{% endif %}
+  </header>
+  {% if p.kind=='cover' %}
+    <div class="hero">
+      <div class="intro">
+        <div class="over">{{ company.ticker or cur.currency }}{% if fiscal %} &nbsp; / &nbsp; {{ fiscal }}{% endif %}</div>
+        <h1 class="{{ 'long' if company.name|length > 17 else 'medium' if company.name|length>8 else '' }}">{{ company.name }}</h1>
+        <h2>{{ p.chapter }}</h2>
+        <p>{% if cur.get("end") %}截至 {{ cur.end }}{% else %}{{ period }}{% endif %} &nbsp; · &nbsp; {{ source }}</p>
+      </div>
+      <div class="hero-plot">
+        <div>营业收入 &nbsp; / &nbsp; {{ unit }}</div>
+        {{ p.chart|safe }}
+      </div>
+    </div>
+    <div class="metrics">{% for label, value, note in p.metrics %}
+      <div><label>{{ label }}{% if loop.index < 3 %} / {{ unit }}{% endif %}</label><b>{{ value }}</b><small>{{ note }}</small></div>
+    {% endfor %}</div>
+  {% else %}
+    <h2>{{ p.title }}</h2>
+    <p class="sub">{{ p.subtitle }}</p>
+    <div class="content">
+    {% if p.kind == "brief" %}
+      {% for topic,value,heading,note in p.briefs %}
+        <div class="lead">
+          <div><label>{{ topic }}</label><b>{{ value }}</b></div>
+          <div><h3>{{ heading }}</h3><p>{{ note }}</p></div>
+        </div>
+      {% endfor %}
+    {% elif p.kind == "graph" %}
+      <figure>
+        <figcaption>{% for name,color in p.legend %}<span><i style="background:{{ color }}"></i>{{ name }}</span>{% endfor %}<span class="push">{{ p.unit }}</span></figcaption>
+        {{ p.chart|safe }}
+      </figure>
+      <aside>
+        {% for label,value,note in p.notes %}
+          <div><label>{{ label }}</label><b class="{{ 'compact' if value|length>11 else '' }}">{{ value }}</b>{% if note %}<small>{{ note }}</small>{% endif %}</div>
+        {% endfor %}
+      </aside>
+    {% elif p.kind in ("table","appendix") %}
+      <table class="{{ 'dense' if p.rows|length>12 else '' }}">
+        <thead><tr>{% for t in (p.headers if p.kind=='appendix' else ['财务指标','本季度','上年同期','同比变化','上季度','环比变化']) %}<th>{{ t }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in p.rows %}
+          <tr>{% for v in row %}<td class="{{ 'up' if v.startswith('+') or v=='扭亏' else 'down' if v.startswith('-') or v=='转亏' else 'na' if v=='—' else '' }}">{{ v }}</td>{% endfor %}</tr>
+        {% endfor %}</tbody>
+      </table>
+    {% elif p.kind == "segments" %}
+      <div class="mix">
+        <div class="ring"><svg viewBox="0 0 360 360">
+          {% set arc=namespace(offset=0) %}
+          {% for label,amount,share,yoy,color in p.segments %}
+          <circle cx="180" cy="180" r="142" fill="none" stroke="{{ color }}" stroke-width="48" pathLength="100" stroke-dasharray="{{ share }} {{ 100-share }}" stroke-dashoffset="{{ -arc.offset }}" transform="rotate(-90 180 180)"/>
+          {% set arc.offset=arc.offset+share %}
+          {% endfor %}
+        </svg><div><label>营业收入</label><b>{{ p.total }}</b><small>{{ unit }}</small></div></div>
+        <table><thead><tr><th>收入来源</th><th>金额</th><th>占比</th><th>同比</th></tr></thead><tbody>
+        {% for label,amount,share,yoy,color in p.segments %}<tr><td><i style="background:{{ color }}"></i>{{ label }}</td><td>{{ amount }}</td><td>{{ '%.1f'|format(share) }}%</td><td>{{ yoy }}</td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+    {% elif p.kind == "watch" %}
+      {% for label,value,note in p.watch %}
+      <article><span class="ordinal">0{{ loop.index }}</span><h3>{{ label }}</h3><b class="{{ 'compact' if value|length>12 else '' }}">{{ value }}</b><p>{{ note }}</p></article>
+      {% endfor %}
+    {% elif p.kind == "outlook" %}
+      <div class="target"><label>营收指引区间 &nbsp; / &nbsp; {{ unit }}</label><b>{{ p.low }} – {{ p.high }}</b>
+      <div class="range"><i></i></div>
+      <label>指引中值相对本季营收</label><b>{{ p.growth }}</b></div>
+      <div class="risks"><h3>影响指引兑现的因素</h3>
+      {% for label,note in p.risks %}<div><strong>{{ label }}</strong><p>{{ note }}</p></div>{% endfor %}</div>
+    {% elif p.kind == "sources" %}
+      <div class="sources-list{{ ' dense' if p.links|length > 5 else '' }}">
+      {% for link in p.links %}
+      <div><span>{{ '%02d'|format(p.offset + loop.index) }}</span><div>{% if link.url %}<a href="{{ link.url }}" rel="noopener noreferrer">{{ link.label }} ↗</a>{% else %}<strong>{{ link.label }}</strong>{% endif %}<small>{{ link.note }}</small></div></div>
+      {% endfor %}
+      </div>
+      <div class="methods{{ ' dense' if p.methods|length > 3 else '' }}">{% for label,note in p.methods %}<div><strong>{{ label }}</strong><p>{{ note }}</p></div>{% endfor %}<small>生成日期 {{ date }} · 本报告仅作财务研究参考。</small></div>
+    {% endif %}
+    </div>
+    <footer><span>{{ source }} · {{ state }}{% if cur.get("release") %} &nbsp; / &nbsp; 公司业绩公告{% endif %}</span><span class="push">{{ unit }} &nbsp; · &nbsp; {{ cur.currency }}</span><b>{{ '%02d'|format(loop.index) }} / {{ '%02d'|format(pages|length) }}</b></footer>
+  {% endif %}
+</section>
+{% endfor %}
+</main>
+<script>
+(() => {
+  const resize = () => {
+    const zoom = Math.min(1, (document.documentElement.clientWidth - 16) / 1280);
+    document.documentElement.style.setProperty('--zoom', String(Math.max(.1,zoom)));
+  };
+  resize();
+  addEventListener('resize',resize);
+  for (const name of document.querySelectorAll('h1')) {
+    while (name.offsetHeight > 168 && parseFloat(getComputedStyle(name).fontSize)>18)
+      name.style.fontSize=(parseFloat(getComputedStyle(name).fontSize)-1)+'px';
+  }
+})();
+</script>
+</body></html>

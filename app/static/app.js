@@ -1,350 +1,464 @@
-function setStatus(message) {
-  const node = document.querySelector("#form-status");
-  if (node) node.textContent = message;
-}
+"use strict";
 
-const generationProgressState = {
-  current: 0,
-  target: 0,
-  rafId: null,
+const $ = (selector) => document.querySelector(selector);
+const el = (tag, text) => {
+  const child = document.createElement(tag);
+  if (text) child.textContent = text;
+  return child;
 };
 
-function renderGenerationProgress(progress) {
-  const fill = document.querySelector("#generation-progress-fill");
-  const percent = document.querySelector("#generation-progress-percent");
-  if (!fill || !percent) return;
-  const normalized = Math.max(0, Math.min(1, Number(progress || 0)));
-  fill.style.width = `${Math.round(normalized * 100)}%`;
-  percent.textContent = `${Math.round(normalized * 100)}%`;
-}
-
-function animateGenerationProgress() {
-  const diff = generationProgressState.target - generationProgressState.current;
-  if (Math.abs(diff) < 0.002) {
-    generationProgressState.current = generationProgressState.target;
-    renderGenerationProgress(generationProgressState.current);
-    generationProgressState.rafId = null;
-    return;
+async function request(url, options = {}) {
+  const timeout = AbortSignal.timeout?.(120000);
+  const response = await fetch(url, { cache: "no-store", signal: timeout, ...options });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) {
+    const detail = data?.detail;
+    const diagnostic = detail?.diagnostics?.[0];
+    const message = typeof detail === "string" ? detail : diagnostic?.message || detail?.message;
+    const error = new Error(message || "请求未完成，请检查服务后重试。");
+    error.status = response.status;
+    throw error;
   }
-  generationProgressState.current += diff * 0.16;
-  renderGenerationProgress(generationProgressState.current);
-  generationProgressState.rafId = window.requestAnimationFrame(animateGenerationProgress);
+  return data;
 }
 
-function setExportStatus(message) {
-  const node = document.querySelector("#export-status");
-  if (node) node.textContent = message;
+function errorText(error) {
+  if (error.name === "TimeoutError") return "连接超时，请刷新生成记录以确认任务状态。";
+  return error instanceof TypeError ? "无法连接本地服务，请检查连接后重试。" : error.message;
 }
 
-function setGenerationProgress({ visible = true, progress = 0, stage = "准备中", message = "" } = {}) {
-  const shell = document.querySelector("#generation-progress");
-  const fill = document.querySelector("#generation-progress-fill");
-  const percent = document.querySelector("#generation-progress-percent");
-  const stageNode = document.querySelector("#generation-progress-stage");
-  const messageNode = document.querySelector("#generation-progress-message");
-  if (!shell || !fill || !percent || !stageNode || !messageNode) return;
-  shell.hidden = !visible;
-  if (!visible) {
-    if (generationProgressState.rafId) {
-      window.cancelAnimationFrame(generationProgressState.rafId);
-      generationProgressState.rafId = null;
-    }
-    generationProgressState.current = 0;
-    generationProgressState.target = 0;
-    renderGenerationProgress(0);
-    return;
-  }
-  const normalized = Math.max(0, Math.min(1, Number(progress || 0)));
-  stageNode.textContent = stage || "处理中";
-  messageNode.textContent = message || "系统正在准备报告内容...";
-  if (normalized < generationProgressState.current - 0.02) {
-    generationProgressState.current = normalized;
-    renderGenerationProgress(normalized);
-  }
-  generationProgressState.target = normalized;
-  if (!generationProgressState.rafId) {
-    generationProgressState.rafId = window.requestAnimationFrame(animateGenerationProgress);
-  }
-}
-
-function resetGenerationProgress() {
-  setGenerationProgress({ visible: false, progress: 0, stage: "准备中", message: "" });
-}
-
-function formatJobStage(stage) {
-  const labels = {
-    queued: "排队中",
-    prepare: "准备数据",
-    history: "构建历史趋势",
-    sources: "定位官方源",
-    materials: "读取官方材料",
-    parse: "解析官方原文",
-    normalize: "校验解析结果",
-    views: "整理机构观点",
-    visuals: "排版图表",
-    assemble: "封装报告",
-    completed: "生成完成",
-    failed: "生成失败",
-  };
-  return labels[stage] || "处理中";
-}
-
-async function pollReportJob(jobId) {
-  while (true) {
-    const response = await fetch(`/report-jobs/${jobId}`);
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      throw new Error(payload.detail || "报告任务状态读取失败。");
-    }
-    const job = await response.json();
-    setGenerationProgress({
-      visible: true,
-      progress: job.progress,
-      stage: formatJobStage(job.stage),
-      message: job.message,
-    });
-    if (job.status === "completed") {
-      return job;
-    }
-    if (job.status === "failed") {
-      throw new Error(job.error || job.message || "报告生成失败。");
-    }
-    await new Promise((resolve) => window.setTimeout(resolve, 700));
-  }
-}
-
-function compareQuarterDesc(left, right) {
-  const leftYear = Number(String(left).slice(0, 4));
-  const rightYear = Number(String(right).slice(0, 4));
-  const leftQuarter = Number(String(left).slice(-1));
-  const rightQuarter = Number(String(right).slice(-1));
-  if (leftYear !== rightYear) return rightYear - leftYear;
-  return rightQuarter - leftQuarter;
-}
-
-function buildQuarterOptions(select, quarters, preferredValue = "") {
-  if (!select) return;
-  select.innerHTML = "";
-  if (!quarters.length) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = "请先选择公司";
-    option.selected = true;
-    select.appendChild(option);
-    select.setAttribute("disabled", "disabled");
-    return;
-  }
-  select.removeAttribute("disabled");
-  const sorted = [...quarters].sort(compareQuarterDesc);
-  sorted.forEach((quarter) => {
-    const option = document.createElement("option");
-    option.value = quarter;
-    option.textContent = quarter;
-    if (preferredValue && preferredValue === quarter) {
-      option.selected = true;
-    }
-    select.appendChild(option);
-  });
-  if (!preferredValue && select.options.length) {
-    select.options[0].selected = true;
-  }
-}
-
-function bootCompanyCards() {
-  const cards = [...document.querySelectorAll("[data-company-card]")];
-  const companyInput = document.querySelector("#company-id");
-  const quarterSelect = document.querySelector("#calendar-quarter");
-  const historyWindowInput = document.querySelector("#history-window");
-  const generateButton = document.querySelector("#generate-button");
-  const forceRefreshInput = document.querySelector("#force-refresh");
-  if (!cards.length || !companyInput || !quarterSelect || !historyWindowInput) return;
-
-  let lastRequestId = 0;
-
-  const fallbackQuarters = (card) => JSON.parse(card.dataset.quarters || "[]");
-
-  const loadQuarterOptions = async (card, preferredValue = "") => {
-    const requestId = ++lastRequestId;
-    const historyWindow = Number(historyWindowInput.value || 12);
-    quarterSelect.innerHTML = '<option value="">正在加载季度...</option>';
-    quarterSelect.setAttribute("disabled", "disabled");
-    generateButton?.setAttribute("disabled", "disabled");
-    setStatus("正在按当前历史窗口加载可选季度...");
-    try {
-      const response = await fetch(`/companies/${card.dataset.companyId}/quarters?history_window=${historyWindow}`);
-      if (!response.ok) throw new Error("季度列表加载失败。");
-      const payload = await response.json();
-      if (requestId !== lastRequestId) return;
-      const quarters = payload.supported_quarters || [];
-      buildQuarterOptions(quarterSelect, quarters, preferredValue);
-      if (!quarters.length) {
-        setStatus(`当前公司在 ${historyWindow} 季窗口下暂无可选季度。`);
-        return;
-      }
-      generateButton?.removeAttribute("disabled");
-      setStatus(forceRefreshInput?.checked ? "公司已选中；本次将强制刷新官方源后生成报告。" : "公司已选中；默认会智能复用近期缓存并按需补抓官方资料。");
-    } catch (error) {
-      if (requestId !== lastRequestId) return;
-      const quarters = fallbackQuarters(card);
-      buildQuarterOptions(quarterSelect, quarters, preferredValue);
-      if (quarters.length) {
-        generateButton?.removeAttribute("disabled");
-        setStatus("已回退到本地季度列表，可以继续生成报告。");
-      } else {
-        setStatus(error.message || "季度列表加载失败。");
-      }
-    }
-  };
-
-  const clearSelection = () => {
-    cards.forEach((item) => {
-      item.classList.remove("active");
-      item.setAttribute("aria-pressed", "false");
-    });
-    companyInput.value = "";
-    buildQuarterOptions(quarterSelect, []);
-    generateButton?.setAttribute("disabled", "disabled");
-    setStatus("请先点选一家公司；再次点击同一张卡片可取消选择。默认会智能复用近期缓存。");
-  };
-
-  const applySelection = async (card) => {
-    const alreadySelected = card.classList.contains("active");
-    if (alreadySelected) {
-      clearSelection();
-      return;
-    }
-    cards.forEach((item) => {
-      const selected = item === card;
-      item.classList.toggle("active", selected);
-      item.setAttribute("aria-pressed", selected ? "true" : "false");
-    });
-    companyInput.value = card.dataset.companyId || "";
-    await loadQuarterOptions(card);
-  };
-
-  cards.forEach((card) => {
-    card.addEventListener("click", () => applySelection(card));
-  });
-  historyWindowInput.addEventListener("change", async () => {
-    const activeCard = document.querySelector("[data-company-card].active");
-    if (!activeCard) return;
-    await loadQuarterOptions(activeCard, quarterSelect.value);
-  });
-  forceRefreshInput?.addEventListener("change", () => {
-    const activeCard = document.querySelector("[data-company-card].active");
-    if (!activeCard) {
-      setStatus(forceRefreshInput.checked ? "已开启强制刷新；选中公司后会重新抓取官方源。" : "请先点选一家公司；默认会智能复用近期缓存。");
-      return;
-    }
-    setStatus(forceRefreshInput.checked ? "本次将强制刷新官方源并重新抓取原文材料。" : "本次会优先复用近期缓存，必要时自动补抓官方资料。");
-  });
-  clearSelection();
-}
-
-async function maybeUploadTranscript(fileInput) {
-  const file = fileInput?.files?.[0];
-  if (!file) return null;
-  const body = new FormData();
-  body.append("file", file);
-  const response = await fetch("/uploads", { method: "POST", body });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.detail || "Transcript upload failed.");
-  }
-  const payload = await response.json();
-  return payload.upload_id;
-}
-
-async function generateReport(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submitButton = document.querySelector("#generate-button");
-  const fileInput = document.querySelector("#transcript-file");
-  const forceRefreshInput = document.querySelector("#force-refresh");
-  submitButton?.setAttribute("disabled", "disabled");
-  setStatus(forceRefreshInput?.checked ? "报告任务已提交，正在强制刷新官方源并重新排版..." : "报告任务已提交，正在按需读取缓存并补抓官方资料...");
-  setGenerationProgress({
-    visible: true,
-    progress: 0.03,
-    stage: "排队中",
-    message: "系统正在创建后台生成任务...",
-  });
-
+// Also used by the classic report preview.
+const exportButton = $("[data-export-button]");
+exportButton?.addEventListener("click", async () => {
+  exportButton.disabled = true;
+  $("#export-status").textContent = "正在导出 PDF…";
   try {
-    const uploadId = await maybeUploadTranscript(fileInput);
-    const payload = {
-      company_id: form.querySelector("#company-id").value,
-      calendar_quarter: form.querySelector("#calendar-quarter").value,
-      history_window: Number(form.querySelector("#history-window").value || 12),
-      manual_transcript_upload_id: uploadId,
-      force_refresh: Boolean(forceRefreshInput?.checked),
-    };
-    if (!payload.company_id) {
-      throw new Error("请先选择一家公司。");
-    }
-    if (!payload.calendar_quarter) {
-      throw new Error("请先选择自然季度。");
-    }
-    const response = await fetch("/report-jobs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Report generation failed.");
-    }
-    const job = await response.json();
-    setGenerationProgress({
-      visible: true,
-      progress: job.progress,
-      stage: formatJobStage(job.stage),
-      message: job.message,
-    });
-    const doneJob = job.status === "completed" ? job : await pollReportJob(job.job_id);
-    setStatus("报告已生成，正在打开预览页...");
-    setGenerationProgress({
-      visible: true,
-      progress: 1,
-      stage: "生成完成",
-      message: "预览页即将打开，之后可以继续导出 PDF。",
-    });
-    const previewUrl = new URL(doneJob.preview_url, window.location.origin);
-    previewUrl.searchParams.set("refresh", String(Date.now()));
-    window.location.href = previewUrl.toString();
+    const payload = await request("/reports/" + encodeURIComponent(exportButton.dataset.reportId) + "/export.pdf", { method: "POST" });
+    $("#export-status").textContent = "PDF 已生成。";
+    location.href = payload.download_url;
   } catch (error) {
-    setStatus(error.message || "生成失败。");
-    resetGenerationProgress();
-    submitButton?.removeAttribute("disabled");
-  }
-}
-
-async function exportReport(button) {
-  const reportId = button.dataset.reportId;
-  if (!reportId) return;
-  button.setAttribute("disabled", "disabled");
-  setExportStatus("正在导出 PDF...");
-  try {
-    const response = await fetch(`/reports/${reportId}/export.pdf`, { method: "POST" });
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      throw new Error(payload.detail || "PDF export failed.");
-    }
-    const payload = await response.json();
-    setExportStatus("PDF 已生成，正在打开下载链接。");
-    window.location.href = payload.download_url;
-  } catch (error) {
-    setExportStatus(error.message || "PDF 导出失败。");
-    button.removeAttribute("disabled");
-  }
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-  bootCompanyCards();
-  resetGenerationProgress();
-  document.querySelector("#report-form")?.addEventListener("submit", generateReport);
-  const exportButton = document.querySelector("[data-export-button]");
-  if (exportButton) {
-    exportButton.addEventListener("click", () => exportReport(exportButton));
+    $("#export-status").textContent = errorText(error);
+  } finally {
+    exportButton.disabled = false;
   }
 });
+
+function bootStudio() {
+  const form = $("#report-form");
+  const company = $("#company");
+  const mode = $("#mode");
+  const year = $("#year");
+  const quarter = $("#calendar-quarter");
+  const csv = $("#csv-file");
+  const history = $("#history-window");
+  const refresh = $("#force-refresh");
+  const transcript = $("#transcript-file");
+  const settings = $("#settings-panel");
+  const status = $("#form-status");
+  const actions = $("#actions");
+  const progress = $("#generation-progress");
+  const matches = $("#matches");
+  const popup = $("#suggestions");
+  const example = $("#use-example");
+  let selected = null;
+
+  for (const button of document.querySelectorAll("[data-help]")) {
+    button.addEventListener("click", () => $("#guide").showModal());
+  }
+  $("#guide-close").addEventListener("click", () => $("#guide").close());
+
+  function setStatus(message = "", isError = false) {
+    status.textContent = message;
+    status.classList.toggle("error", isError);
+    actions.replaceChildren();
+  }
+
+  function showProgress(message, value) {
+    progress.hidden = false;
+    const percent = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    $("#generation-progress-fill").value = percent;
+    $("#generation-progress-message").textContent = message || "正在生成报告…";
+    $("#generation-progress-percent").textContent = percent + "%";
+  }
+
+  const now = new Date();
+  for (let y = now.getFullYear(); y >= 1900; y--) year.add(new Option(y, y));
+  function setQuarter(key) {
+    if (!/^\d{4}Q[1-4]$/.test(key)) return;
+    const y = key.slice(0, 4);
+    if (![...year.options].some((option) => option.value === y)) year.add(new Option(y, y));
+    year.value = y;
+    form.elements.q.value = key.slice(4);
+    quarter.value = key;
+  }
+  // Most issuers release results after quarter end. Start one quarter back
+  // until the current reporting season is well under way.
+  const reference = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 45);
+  const lastQuarter = new Date(reference.getFullYear(), 3 * Math.floor(reference.getMonth() / 3), 0);
+  setQuarter(lastQuarter.getFullYear() + "Q" + (lastQuarter.getMonth() + 1) / 3);
+
+  let quarterRequest = 0;
+  async function legacyPeriods() {
+    const seq = ++quarterRequest;
+    const note = $("#legacy-quarters");
+    note.hidden = mode.value !== "legacy" || !selected;
+    if (note.hidden) return;
+    note.textContent = "正在确认可用季度…";
+    try {
+      const data = await request("/companies/" + encodeURIComponent(selected.id) + "/quarters?history_window=" + history.value);
+      if (seq !== quarterRequest) return;
+      const periods = data.supported_quarters || [];
+      note.textContent = periods.includes(quarter.value) ? "该季度可生成经典版报告。" :
+        periods.length ? "当前季度无经典版数据，可选择 " + periods.slice(-5).join("、") + "。" :
+          "该公司暂无经典版数据，请切换到公开财报。";
+    } catch {
+      if (seq === quarterRequest) note.textContent = "未能确认可用季度，可尝试切换到公开财报。";
+    }
+  }
+
+  function syncSettings() {
+    const local = mode.value === "csv";
+    $("#csv-fields").hidden = !local;
+    $("#refresh-field").hidden = local;
+    $("#legacy-fields").hidden = mode.value !== "legacy";
+    $("#import-csv").hidden = local;
+    $("#examples").hidden = local;
+    company.placeholder = local ? "输入要显示在报告上的公司名称" : "搜索美股、港股或 A 股公司";
+    const source = { public: "公开财报", csv: "CSV", legacy: "经典版" }[mode.value];
+    $("#settings-summary").textContent = source + " · " + history.value + " 个季度" + (!local && refresh.checked ? " · 刷新" : "");
+    legacyPeriods();
+  }
+  syncSettings();
+
+  form.addEventListener("change", (event) => {
+    if (event.target.name === "q" || event.target === year) {
+      quarter.value = year.value + form.elements.q.value;
+      legacyPeriods();
+    }
+    if ([mode, history, refresh].includes(event.target)) syncSettings();
+    if (event.target !== company) setStatus();
+  });
+  $("#import-csv").addEventListener("click", () => {
+    mode.value = "csv";
+    settings.open = true;
+    setStatus();
+    syncSettings();
+    csv.focus();
+  });
+
+  let searchTimer, searchController;
+  let active = -1;
+  let suggestions = [];
+  function closeSearch() {
+    clearTimeout(searchTimer);
+    searchController?.abort();
+    popup.hidden = true;
+    active = -1;
+    company.setAttribute("aria-expanded", "false");
+    company.removeAttribute("aria-activedescendant");
+  }
+
+  function chooseCompany(value, item = null) {
+    closeSearch();
+    selected = item;
+    company.value = value;
+    $("#clear").hidden = !value;
+    setStatus();
+    legacyPeriods();
+  }
+
+  function selectCompany(item) {
+    const label = item.name && item.name !== item.ticker ? item.name + " · " + item.ticker : item.ticker;
+    chooseCompany(label, item);
+  }
+
+  function displayCompanies(items, message) {
+    suggestions = items;
+    matches.replaceChildren();
+    items.forEach((item, index) => {
+      const option = el("div");
+      option.setAttribute("role", "option");
+      option.id = "match-" + index;
+      option.setAttribute("aria-selected", "false");
+      option.append(el("strong", item.ticker), el("span", item.name || item.english_name), el("small", item.market));
+      option.addEventListener("mousedown", (e) => e.preventDefault());
+      option.addEventListener("click", () => selectCompany(item));
+      matches.append(option);
+    });
+    const note = $("#search-note");
+    note.hidden = !message;
+    note.textContent = message || "";
+    popup.hidden = false;
+    company.setAttribute("aria-expanded", "true");
+  }
+
+  function scheduleSearch() {
+    closeSearch();
+    const query = company.value.trim();
+    if (!query || selected || mode.value === "csv") return;
+    searchTimer = setTimeout(async () => {
+      searchController = new AbortController();
+      const { signal } = searchController;
+      try {
+        const result = await request("/api/companies?q=" + encodeURIComponent(query), { signal });
+        if (signal.aborted) return;
+        const items = result.companies || [];
+        displayCompanies(items, result.message || (items.length ? "" : "未找到匹配项，可改用完整名称、代码或导入 CSV。"));
+      } catch {
+        if (!signal.aborted) displayCompanies([], "暂时无法获取候选，请直接输入完整公司名或代码。");
+      }
+    }, 200);
+  }
+
+  company.addEventListener("input", (event) => {
+    selected = null;
+    setStatus();
+    $("#clear").hidden = !company.value;
+    legacyPeriods();
+    if (!event.isComposing) scheduleSearch();
+  });
+  company.addEventListener("compositionend", scheduleSearch);
+  company.addEventListener("focus", scheduleSearch);
+  company.addEventListener("blur", closeSearch);
+  company.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") closeSearch();
+    if (popup.hidden || !suggestions.length) return;
+    if (event.key === "Enter" && active >= 0) {
+      event.preventDefault();
+      selectCompany(suggestions[active]);
+    }
+    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    const length = suggestions.length;
+    active = event.key === "ArrowDown" ? (active + 1) % length : active <= 0 ? length - 1 : active - 1;
+    [...matches.children].forEach((node, index) => node.setAttribute("aria-selected", String(index === active)));
+    company.setAttribute("aria-activedescendant", matches.children[active].id);
+    matches.children[active].scrollIntoView({ block: "nearest" });
+  });
+  $("#clear").addEventListener("click", () => {
+    chooseCompany("");
+    company.focus();
+  });
+  for (const button of document.querySelectorAll("[data-ticker]")) {
+    button.addEventListener("click", () => chooseCompany(button.dataset.ticker));
+  }
+
+  let sampleIndex = 0;
+  const samples = document.querySelectorAll(".sheets > svg");
+  function flip(step) {
+    sampleIndex = (sampleIndex + step + samples.length) % samples.length;
+    samples.forEach((slide, index) => slide.toggleAttribute("hidden", index !== sampleIndex));
+    $("#sample-index").textContent = (sampleIndex + 1) + " / " + samples.length;
+  }
+  $("#prev").addEventListener("click", () => flip(-1));
+  $("#next").addEventListener("click", () => flip(1));
+  example.addEventListener("click", () => {
+    mode.value = "public";
+    refresh.checked = false;
+    setQuarter("2025Q4");
+    chooseCompany("NVDA");
+    syncSettings();
+    $("#generate-button").focus();
+  });
+
+  function addLinks(container, job) {
+    for (const [url, text] of [[job.preview_url, "预览报告"], [job.pdf_download_url, "下载 PDF"]]) {
+      if (!url) continue;
+      const link = el("a", text);
+      link.href = url;
+      if (link.origin !== location.origin) continue;
+      if (url === job.preview_url) {
+        link.target = "_blank";
+        link.rel = "noopener";
+      } else link.download = "";
+      container.append(link);
+    }
+  }
+
+  function renderRecord(job) {
+    const row = el("div");
+    row.className = "record";
+    const time = new Date(job.created_at);
+    const stamp = el("time", Number.isNaN(time.valueOf()) ? "" : time.toLocaleString("zh-CN", {
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+    }));
+    const links = el("div");
+    links.className = "actions";
+    const icon = $(".empty-icon").content.cloneNode(true);
+    row.append(icon, el("strong", job.company), el("span", job.quarter), stamp, links);
+    if (job.status === "completed") addLinks(links, job);
+    else {
+      const button = el("button", job.status === "failed" ? "查看原因" : "查看进度");
+      button.addEventListener("click", () => {
+        if ($("#inputs").disabled) return;
+        form.scrollIntoView({ block: "center" });
+        if (job.status === "failed") setStatus(job.error || job.message || "生成失败，请更换公司或季度。", true);
+        else run(() => job);
+      });
+      links.append(button);
+    }
+    return row;
+  }
+
+  let pageSize = 5;
+  let fetchSequence = 0;
+  let recentJobs = [];
+  const records = $("#records");
+  const more = $("#more");
+  function drawRecords() {
+    more.hidden = recentJobs.length <= pageSize;
+    records.replaceChildren(...recentJobs.slice(0, pageSize).map(renderRecord));
+    if (!recentJobs.length) {
+      const empty = el("div");
+      empty.className = "empty";
+      empty.append($(".empty-icon").content.cloneNode(true), el("span", "还没有报告。生成后可在这里预览和下载。"));
+      records.append(empty);
+    }
+  }
+
+  const legacyKey = "studio.classic.reports";
+  function legacyReports() {
+    try {
+      const records = JSON.parse(localStorage.getItem(legacyKey));
+      return Array.isArray(records) ? records : [];
+    } catch {
+      return [];
+    }
+  }
+  function saveClassic(job) {
+    const previous = legacyReports();
+    const { job_id, status, preview_url, pdf_download_url, error } = job;
+    const entry = {
+      job_id, status, preview_url, pdf_download_url, error,
+      company: job.company_name || job.ticker || job.company,
+      quarter: job.calendar_quarter || job.quarter,
+      created_at: previous.find((item) => item.job_id === job_id)?.created_at || new Date().toISOString(),
+    };
+    const other = previous.filter((item) => item.job_id !== job_id);
+    try {
+      localStorage.setItem(legacyKey, JSON.stringify([entry, ...other].slice(0, 20)));
+    } catch {
+      // The preview and download still work with local storage disabled.
+    }
+  }
+  async function loadRecords() {
+    const seq = ++fetchSequence;
+    $("#refresh").disabled = true;
+    try {
+      const data = await request("/api/decks");
+      if (seq !== fetchSequence) return;
+      recentJobs = [...data.items, ...legacyReports()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+      drawRecords();
+    } catch {
+      if (seq === fetchSequence && !recentJobs.length) {
+        records.replaceChildren(el("p", "生成记录暂时不可用，请稍后刷新。"));
+      }
+    } finally {
+      if (seq === fetchSequence) $("#refresh").disabled = false;
+    }
+  }
+  $("#refresh").addEventListener("click", loadRecords);
+  more.addEventListener("click", () => {
+    pageSize += 5;
+    drawRecords();
+  });
+
+  async function startJob(name) {
+    const body = new FormData();
+    if (mode.value === "legacy") {
+      let uploadId = null;
+      if (transcript.files.length) {
+        body.set("file", transcript.files[0]);
+        uploadId = (await request("/uploads", { method: "POST", body })).upload_id;
+      }
+      return request("/skill/report-jobs", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          company: name, quarter: quarter.value, history_window: Number(history.value),
+          force_refresh: refresh.checked, manual_transcript_upload_id: uploadId,
+        }),
+      });
+    }
+    body.set("company", name);
+    body.set("quarter", quarter.value);
+    body.set("history_window", history.value);
+    body.set("force_refresh", String(mode.value !== "csv" && refresh.checked));
+    if (mode.value === "csv") body.set("file", csv.files[0]);
+    return request("/api/decks", { method: "POST", body });
+  }
+
+  async function poll(job) {
+    const classic = Boolean(job.job_id);
+    if (classic) saveClassic(job);
+    const path = classic ? "/skill/report-jobs/" + encodeURIComponent(job.job_id) : "/api/decks/" + encodeURIComponent(job.id);
+    const start = Date.now();
+    let retries = 0;
+    while (["queued", "running", "pending", "processing"].includes(job.status)) {
+      showProgress(job.message, classic ? job.progress * 100 : job.progress);
+      if (Date.now() - start > 12 * 60 * 1000) throw new Error("任务仍在后台运行，请稍后刷新生成记录。");
+      await new Promise((resolve) => setTimeout(resolve, 950));
+      try {
+        job = await request(path);
+        retries = 0;
+      } catch (error) {
+        if (error.status === 404) {
+          const message = "生成记录已失效，请重新生成。";
+          if (classic) saveClassic({ ...job, status: "failed", error: message });
+          throw new Error(message);
+        }
+        if (++retries >= 3) throw error;
+        showProgress("连接暂时中断，正在重试…", $("#generation-progress-fill").value);
+      }
+    }
+    if (classic) {
+      job.company = job.company_name || job.ticker;
+      job.quarter = job.calendar_quarter;
+      saveClassic(job);
+    }
+    if (job.status !== "completed") throw new Error(job.error || job.message || "报告生成失败，请调整选择后重试。");
+    return job;
+  }
+
+  async function run(create) {
+    closeSearch();
+    setStatus();
+    $("#inputs").disabled = example.disabled = true;
+    $("#generate-button span").textContent = "正在生成…";
+    showProgress("正在提交任务…", 0);
+    try {
+      const job = await poll(await create());
+      const title = [job.company, job.quarter].filter(Boolean).join(" · ");
+      setStatus(title + (job.pdf_error ? " · PDF 导出失败，仍可预览报告。" : " · 报告已生成。"), Boolean(job.pdf_error));
+      addLinks(actions, job);
+    } catch (error) {
+      setStatus(errorText(error), true);
+    } finally {
+      progress.hidden = true;
+      $("#inputs").disabled = example.disabled = false;
+      $("#generate-button span").textContent = "生成 PDF 报告";
+      loadRecords();
+    }
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if ($("#inputs").disabled) return;
+    if (!company.value.trim()) {
+      setStatus("请填写公司名称或股票代码。", true);
+      company.focus();
+      return;
+    }
+    if (mode.value === "csv" && !csv.files.length) {
+      setStatus("请选择包含目标季度的 CSV 文件。", true);
+      settings.open = true;
+      csv.focus();
+      return;
+    }
+    const name = mode.value === "csv" ? selected?.name : selected?.ticker;
+    run(() => startJob(name || company.value.trim()));
+  });
+  loadRecords();
+}
+
+if ($("#report-form")) bootStudio();

@@ -1,0 +1,373 @@
+cik,ticker,aliases
+0001045810,NVDA,英伟达|英偉達|辉达|輝達|Nvidia Corporation
+0000320193,AAPL,苹果|苹果公司|蘋果|蘋果公司|Apple Computer
+0001652044,GOOGL,谷歌|Google|Google LLC|谷歌母公司|谷歌公司
+0000789019,MSFT,微软|微軟|微软公司
+0001018724,AMZN,亚马逊|亞馬遜|Amazon.com
+0001730168,AVGO,博通|博通公司
+0001326801,META,Meta|脸书|臉書|Facebook|脸书母公司
+0001318605,TSLA,特斯拉|特斯拉汽车
+0001067983,BRK-B,伯克希尔哈撒韦|伯克希尔|伯克夏|波克夏|Berkshire
+0000059478,LLY,礼来|礼来制药|禮來
+0000723125,MU,美光科技|美光
+0000104169,WMT,沃尔玛|沃爾瑪|Wal-Mart Stores
+0000019617,JPM,摩根大通|小摩|JPMorgan|JP Morgan Chase
+0000002488,AMD,超微半导体|超微半導體|美国超微半导体|美国超微|超威半导体|超微|Advanced Micro Devices
+0000937966,ASML,阿斯麦|艾司摩尔|艾司摩爾|阿斯麦尔
+0000034088,XOM,埃克森美孚|埃克森|Exxon
+0001403161,V,维萨|维萨卡|Visa卡
+0001341439,ORCL,甲骨文|甲骨文公司
+0000200406,JNJ,强生|強生|J&J
+0000050863,INTC,英特尔|英特爾
+0000858877,CSCO,思科|思科系统|Cisco
+0001141391,MA,万事达|万事达卡|萬事達
+0000909832,COST,好市多|开市客|好市多超市
+0000018230,CAT,卡特彼勒|卡特
+0001551152,ABBV,艾伯维|艾伯維
+0000070858,BAC,美国银行|美银|美國銀行
+0000707549,LRCX,泛林集团|泛林|拉姆研究
+0000093410,CVX,雪佛龙|雪佛龍
+0001973239,ARM,安谋|安謀|安谋控股
+0000006951,AMAT,应用材料|應用材料
+0000731766,UNH,联合健康|联合健康集团|联合医疗|UnitedHealth
+0001065280,NFLX,奈飞|网飞|網飛|奈飛|奈菲
+0000040545,GE,通用电气|通用航空航天|GE Aerospace
+0000021344,KO,可口可乐|可口可樂|Coke|The Coca-Cola Company
+0000080424,PG,宝洁|宝洁公司|寶僑|P&G
+0000895421,MS,摩根士丹利|大摩
+0001321655,PLTR,帕兰蒂尔|帕兰提尔|Palantir
+0001089113,HSBC,汇丰|汇丰银行|汇丰控股|滙豐
+0000354950,HD,家得宝|家得寶|The Home Depot
+0000886982,GS,高盛|高盛集团|Goldman Sachs
+0000310158,MRK,默沙东|默克
+0001577552,BABA,阿里巴巴|阿里|阿里巴巴集团|阿里巴巴控股|Alibaba|Alibaba Group
+0000901832,AZN,阿斯利康
+0001114448,NVS,诺华|诺华制药
+0001413329,PM,菲利普莫里斯国际|菲莫国际|Philip Morris
+0001000275,RY,加拿大皇家银行
+0000051143,IBM,国际商业机器|国际商业机器公司
+0000097476,TXN,德州仪器|德仪|德州儀器
+0001571996,DELL,戴尔|戴尔科技|Dell
+0000319201,KLAC,科磊|科天
+0001996810,GEV,GE Vernova|通用电气能源
+0000072971,WFC,富国银行|富國銀行|Wells Fargo
+0000101829,RTX,雷神技术|雷神|Raytheon Technologies
+0002053383,KXIAY,铠侠|鎧俠|Kioxia
+0001306965,SHEL,壳牌|壳牌石油
+0001707925,LIN,林德|林德集团
+0002023554,SNDK,闪迪|晟碟
+0001094517,TM,丰田|丰田汽车|豐田|Toyota
+0001835632,MRVL,迈威尔|美满电子|迈威尔科技|Marvell
+0000804328,QCOM,高通|高通公司
+0000831001,C,花旗集团|花旗|花旗银行|Citi
+0000067088,MUFG,三菱日联|三菱日联金融集团
+0001327567,PANW,派拓网络|帕洛阿尔托网络|Palo Alto Networks
+0000811809,BHP,必和必拓
+0000004962,AXP,美国运通|美國運通|Amex
+0000063908,MCD,麦当劳|麥當勞|McDonalds
+0000006281,ADI,亚德诺|亚德诺半导体|模拟器件
+0000879764,TTE,道达尔|道达尔能源
+0000077476,PEP,百事|百事可乐|百事公司
+0001596532,ANET,阿里斯塔|Arista
+0001283699,TMUS,T-Mobile|德国电信美国
+0001137789,STX,希捷|希捷科技|Seagate
+0000353278,NVO,诺和诺德|諾和諾德|Novo Nordisk
+0000318154,AMGN,安进
+0000732712,VZ,威瑞森|威瑞森通信|Verizon
+0000947263,TD,道明银行|多伦多道明银行
+0001751008,APP,AppLovin|艾普洛文
+0000753308,NEE,新纪元能源
+0000106040,WDC,西部数据|西数|威腾电子
+0000097745,TMO,赛默飞|赛默飞世尔|Thermo Fisher
+0000891478,SAN,桑坦德银行
+0001744489,DIS,迪士尼|迪斯尼|华特迪士尼|迪士尼公司|Disney|The Walt Disney Company
+0001535527,CRWD,众击|CrowdStrike
+0000820313,APH,安费诺
+0000012927,BA,波音|波音公司|The Boeing Company
+0000863064,RIO,力拓|力拓集团
+0002012383,BLK,贝莱德|貝萊德
+0000100885,UNP,联合太平洋|联合太平洋铁路
+0000882095,GILD,吉利德|吉利德科学|Gilead
+0000001800,ABT,雅培|Abbott
+0000732717,T,美国电话电报|美国电话电报公司|AT&T
+0000315189,DE,迪尔|约翰迪尔|John Deere
+0000946770,DTEGY,德国电信
+0000316709,SCHW,嘉信理财|嘉信|Charles Schwab|Schwab
+0001610520,UBS,瑞银|瑞银集团
+0001551182,ETN,伊顿
+0000024741,GLW,康宁
+0001830056,SMERY,西门子能源
+0001108524,CRM,赛富时|赛富思|Salesforce
+0001668717,BUD,百威英博|百威|AB InBev
+0001035267,ISRG,直觉外科|直观医疗|直觉外科手术|Intuitive Surgical
+0000078003,PFE,辉瑞|辉瑞制药|輝瑞
+0001022837,SMFG,三井住友金融
+0000047710,HTHIY,日立|日立制作所
+0001001838,SCCO,南方铜业
+0001543151,UBER,优步|优步科技|Uber
+0001381197,IBKR,盈透证券|盈透|Interactive Brokers
+0001163165,COP,康菲石油|康菲
+0001594805,SHOP,Shopify|肖皮菲
+0001393818,BX,黑石|黑石集团
+0000773840,HON,霍尼韦尔|Honeywell
+0001045609,PLD,普洛斯
+0000313616,DHR,丹纳赫
+0001303523,BTI,英美烟草
+0000313838,SONY,索尼|索尼集团|Sony
+0001075531,BKNG,缤客|Booking|Booking.com
+0000896159,CB,安达保险
+0000064040,SPGI,标普全球|标普|标准普尔
+0000895728,ENB,恩桥
+0000217410,UL,联合利华
+0000064803,CVS,西维斯健康
+0001737806,PDD,拼多多|拼多多控股|Pinduoduo|Temu
+0000936468,LMT,洛克希德马丁|洛马
+0000764180,MO,奥驰亚|奥驰亚集团
+0000080661,PGR,前进保险
+0000060667,LOW,劳氏|Lowe's
+0000310764,SYK,史赛克
+0000014272,BMY,百时美施贵宝|百时美
+0001373715,NOW,ServiceNow
+0001335730,MFG,瑞穗金融
+0001674101,VRT,维谛技术|维谛|Vertiv
+0000927971,BMO,蒙特利尔银行
+0001119639,PBR,巴西石油|Petrobras
+0000875320,VRTX,福泰制药|Vertex Pharmaceuticals
+0001107457,IFNNY,英飞凌|Infineon
+0000927628,COF,第一资本|Capital One
+0001158838,ATEYY,爱德万测试|爱德万
+0000076334,PH,派克汉尼汾
+0000313807,BP,英国石油
+0001467373,ACN,埃森哲
+0000829224,SBUX,星巴克
+0001121404,SNY,赛诺菲
+0001101239,EQIX,易昆尼克斯
+0001164727,NEM,纽蒙特|纽蒙特矿业
+0001262039,FTNT,飞塔|飞塔信息
+0001613103,MDT,美敦力
+0000092122,SO,南方电力|美国南方电力
+0001050915,PWR,广达服务
+0000813672,CDNS,铿腾电子|楷登电子|Cadence
+0001048286,MAR,万豪|万豪国际|Marriott
+0001131399,GSK,葛兰素史克|GlaxoSmithKline
+0001639920,SPOT,声田|Spotify
+0000796343,ADBE,奥多比|奥多比系统|Adobe Systems
+0001466258,TT,特灵科技
+0001001085,BN,布鲁克菲尔德
+0000009631,BNS,丰业银行|加拿大丰业银行
+0001390777,BNY,纽约梅隆银行|BNY Mellon
+0001326160,DUK,杜克能源
+0001017413,CNQ,加拿大自然资源
+0000040533,GD,通用动力
+0000927653,MCK,麦克森
+0001156375,CME,芝商所|芝加哥商品交易所
+0001090727,UPS,联合包裹|联合包裹服务
+0001868275,CEG,星座能源
+0000831259,FCX,自由港麦克莫兰
+0001053507,AMT,美国电塔|美国铁塔
+0000026172,CMI,康明斯
+0000883241,SNPS,新思科技|新思
+0000823768,WM,美国废物管理|废物管理
+0001477333,NET,Cloudflare
+0000833444,JCI,江森自控|Johnson Controls
+0000865752,MNST,怪兽饮料|魔爪|Monster Energy
+0001404912,KKR,科尔伯格克拉维斯罗伯茨
+0000036104,USB,美国合众银行|U.S. Bank
+0001166691,CMCSA,康卡斯特
+0001039765,ING,荷兰国际集团
+0001561550,DDOG,Datadog|数据狗
+0001640147,SNOW,Snowflake|雪花公司|雪花软件
+0000312069,BCS,巴克莱|巴克莱银行
+0000087347,SLB,斯伦贝谢|Schlumberger
+0001099590,MELI,美客多|Mercado Libre
+0000924613,NOK,诺基亚
+0000066740,MMM,3M|明尼苏达矿业制造
+0001571949,ICE,洲际交易所
+0001063761,SPG,西蒙地产
+0001103982,MDLZ,亿滋|亿滋国际|Mondelez
+0001559720,ABNB,爱彼迎|Airbnb
+0001048911,FDX,联邦快递|联邦快运
+0001059556,MCO,穆迪|Moody's
+0001585689,HLT,希尔顿|希尔顿酒店|Hilton
+0000032604,EMR,艾默生|Emerson
+0001133421,NOC,诺斯罗普格鲁曼|诺格
+0001739940,CI,信诺|信诺集团
+0001110646,NTES,网易|網易|网易公司
+0001510295,MPC,马拉松石油公司
+0001035002,VLO,瓦莱罗能源
+0001122411,ASX,日月光|日月光投控
+0000089800,SHW,宣伟
+0001664703,BE,布鲁姆能源
+0000895564,BAESY,英国宇航系统
+0000884887,RCL,皇家加勒比|皇家加勒比邮轮
+0001413447,NXPI,恩智浦|恩智浦半导体
+0001783879,HOOD,罗宾汉|罗宾汉证券|Robinhood
+0000820318,COHR,相干公司|高意
+0001467858,GM,通用汽车|通用汽車
+0000745732,ROST,罗斯百货
+0001937926,BAM,布鲁克菲尔德资产管理
+0001858681,APO,阿波罗全球管理
+0001690820,CVNA,卡瓦纳
+0000016868,CNI,加拿大国家铁路
+0000031462,ECL,艺康
+0001280452,MPWR,芯源系统|美国芯源
+0000049826,ITW,伊利诺伊工具
+0000885725,BSX,波士顿科学
+0000021665,CL,高露洁|高露洁棕榄|Colgate
+0001819994,RKLB,火箭实验室|Rocket Lab
+0001792789,DASH,DoorDash|杜达什
+0000068505,MSI,摩托罗拉解决方案
+0001633978,LITE,鲁门特|Lumentum
+0000872589,REGN,再生元|Regeneron
+0001437107,WBD,华纳兄弟探索|华纳兄弟|Warner Bros Discovery
+0001645590,HPE,慧与|慧与科技
+0000917851,VALE,淡水河谷
+0000320187,NKE,耐克|耐吉
+0001648416,RACE,法拉利
+0001159508,DB,德意志银行|德银
+0000037996,F,福特|福特汽车|Ford
+0000726728,O,房地产收入|Realty Income
+0000797468,OXY,西方石油|Occidental
+0000027419,TGT,塔吉特|塔吉特百货
+0001736297,ALAB,Astera Labs|艾斯特拉
+0001769628,CRWV,CoreWeave|科尔威夫
+0001099219,MET,大都会人寿
+0001703399,SE,冬海集团|冬海|Sea Limited
+0000027904,DAL,达美航空|Delta Air Lines
+0000712515,EA,艺电|美国艺电
+0001692819,VST,维斯特拉|Vistra
+0001033767,UMC,联华电子|联电|聯電
+0001120193,NDAQ,纳斯达克|纳斯达克公司
+0001395064,TAK,武田制药
+0001446250,BMWKY,宝马|宝马集团|BMW
+0000769397,ADSK,欧特克
+0001065088,EBAY,易贝
+0000827054,MCHP,微芯科技|Microchip
+0001121788,GRMN,佳明
+0001097864,ON,安森美|安森美半导体
+0001408198,MSCI,明晟
+0001030894,CLS,天弘科技|Celestica
+0001050446,MSTR,微策略|MicroStrategy
+0000717826,ERIC,爱立信
+0001041061,YUM,百胜餐饮|百胜集团|Yum Brands
+0001709048,GFS,格芯|格罗方德
+0001329099,BIDU,百度|百度集团
+0001512673,XYZ,Block|Square
+0001679788,COIN,Coinbase|Coinbase Global|币基
+0000005272,AIG,美国国际集团
+0000946581,TTWO,Take Two|Take-Two Interactive
+0000056873,KR,克罗格
+0001549802,JD,京东|京东集团|京東|京东商城
+0001807794,CRDO,Credo
+0001058090,CMG,奇波雷|Chipotle
+0000047111,HSY,好时|好时公司|Hershey
+0001780312,ASTS,AST SpaceMobile
+0001633917,PYPL,贝宝|PayPal
+0001327811,WDAY,Workday
+0000715153,HMC,本田|本田汽车|Honda
+0000100517,UAL,美联航|联合航空|United Airlines
+0001713445,RDDT,红迪|Reddit
+0001300514,LVS,金沙集团|拉斯维加斯金沙
+0000055785,KMB,金佰利
+0001001250,EL,雅诗兰黛|Estée Lauder
+0001269238,TCOM,携程|携程集团|Trip.com|Ctrip
+0001274494,FSLR,第一太阳能|第一太阳能公司
+0001315098,RBLX,罗布乐思|Roblox
+0001585521,ZM,Zoom|Zoom Video Communications|Zoom Communications
+0001932393,GEHC,GE医疗|通用电气医疗
+0001441816,MDB,MongoDB
+0001834584,CPNG,酷澎|Coupang
+0001324424,EXPE,亿客行|Expedia
+0001637459,KHC,卡夫亨氏|Kraft Heinz
+0001650372,TEAM,Atlassian
+0001375365,SMCI,超微电脑|超微计算机|美超微|Supermicro|Super Micro Computer|超微
+0000047217,HPQ,惠普
+0001874178,RIVN,Rivian|里维安
+0001046179,TSM,台积电|台積電|台湾积体电路制造|台积电公司|Taiwan Semiconductor
+0001764757,DIDIY,滴滴|滴滴出行|DiDi
+0001736541,NIO,蔚来|蔚来汽车|蔚來
+0001810997,XPEV,小鹏|小鹏汽车|小鵬汽車|XPeng Motors
+0001791706,LI,理想|理想汽车|理想汽車|Li Auto
+0001673358,YUMC,百胜中国|Yum China
+0001754581,FUTU,富途|富途控股|富途证券
+0001828365,RLX,雾芯科技|悦刻
+0001838413,YMM,满帮|满帮集团|Full Truck Alliance
+0001526125,GDS,万国数据
+0001508475,VNET,世纪互联|21Vianet
+0001756699,TIGR,老虎证券|老虎国际|Tiger Brokers
+0001723690,BILI,哔哩哔哩|哔哩哔哩公司|B站|Bilibili
+0001483994,HTHT,华住|华住集团|Huazhu
+0001677250,ZTO,中通|中通快递
+0001809587,BEKE,贝壳|贝壳找房|KE Holdings
+0001842827,BZ,看准|看准科技|BOSS直聘|Kanzhun
+0001372920,EDU,新东方|New Oriental
+0001499620,TAL,好未来|学而思
+0001529192,VIPS,唯品会|Vipshop
+0001722608,IQ,爱奇艺|爱奇藝
+0001795589,KC,金山云|Kingsoft Cloud
+0001744676,TME,腾讯音乐|腾讯音乐娱乐|Tencent Music
+0001819580,YSG,逸仙电商
+0001855612,GRAB,Grab|格步
+0001562088,DUOL,多邻国|多鄰國
+0001397187,LULU,露露乐蒙|Lululemon
+0001506293,PINS,拼趣|Pinterest
+0001564408,SNAP,Snap|Snapchat
+0001467623,DBX,Dropbox
+0001818874,SOFI,SoFi|SoFi Technologies
+0001326380,GME,游戏驿站|GameStop
+0001647639,UPST,Upstart
+0000909037,SQM,智利矿业化工
+0000815097,CCL,嘉年华|嘉年华邮轮
+0001876042,CRCL,Circle|Circle Internet Group
+0001824920,IONQ,IonQ
+0001838359,RGTI,Rigetti|里盖蒂
+0001507605,MARA,Marathon Digital|MARA Holdings
+0001706946,SPCE,维珍银河
+0000006201,AAL,美国航空|American Airlines
+0001858985,ONON,昂跑|On Running
+0001517413,FSLY,Fastly
+0001660134,OKTA,Okta
+0001605484,STLA,斯泰兰蒂斯|斯特兰蒂斯
+0001032975,LOGI,罗技|Logitech
+0001766502,CHWY,Chewy
+0001651308,ONC,百济神州|BeOne Medicines|BeiGene
+0001815846,MNSO,名创优品|Miniso
+0001969302,PONY,小马智行|Pony.ai
+0001861737,HSAI,禾赛|禾赛科技|Hesai
+0001867729,WRD,文远知行|WeRide
+0001527636,ATHM,汽车之家
+0001595761,WB,微博|新浪微博|Weibo
+0001704292,ZLAB,再鼎医药
+0001741530,QFIN,奇富科技|360数科
+0001816007,LU,陆金所|陆金所控股|陆控|Lufax
+0001829118,TUYA,涂鸦智能
+0001499543,NOAH,诺亚控股|诺亚财富
+0001835724,ZH,知乎
+0001625414,BZUN,宝尊电商
+0001822966,SMR,NuScale Power|NuScale
+0001773751,HIMS,Hims & Hers|Hims
+0001840856,SOUN,SoundHound|SoundHound AI
+0000092380,LUV,西南航空|美国西南航空|Southwest Airlines
+0001836833,PL,Planet Labs
+0001513845,NBIS,Nebius
+0001878848,IREN,IREN|Iris Energy
+0001758009,QUBT,Quantum Computing
+0001849056,OKLO,Oklo
+0001701605,BKR,贝克休斯
+0001811210,LCID,Lucid|Lucid Motors
+0001428439,ROKU,Roku
+0001682852,MRNA,莫德纳|莫德纳公司
+0001810806,U,Unity|Unity Software
+0001883685,DKNG,DraftKings
+0001411579,AMC,AMC院线|AMC影院|AMC Entertainment
+0001158114,AAOI,应用光电
+0001047127,AMKR,安靠科技|Amkor
+0001713683,ZS,Zscaler
+0001671933,TTD,The Trade Desk
+0001691493,NU,Nu Holdings|Nubank
+0001341766,CELH,Celsius Holdings
+0001261333,DOCU,DocuSign
+0001091667,CHTR,特许通讯|Charter Communications
+0000908937,SIRI,天狼星XM
+0001539838,FANG,响尾蛇能源
+0000896878,INTU,Intuit

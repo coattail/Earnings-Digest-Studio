@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 WORKSPACE_DIR = ROOT_DIR.parent
-DATA_DIR = ROOT_DIR / "data"
+DATA_DIR = Path(os.environ.get("EARNINGS_DIGEST_DATA_DIR") or ROOT_DIR / "data").expanduser().resolve()
 UPLOAD_DIR = DATA_DIR / "uploads"
 EXPORT_DIR = DATA_DIR / "exports"
 CACHE_DIR = DATA_DIR / "cache"

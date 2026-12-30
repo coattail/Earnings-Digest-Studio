@@ -16,6 +16,33 @@ DEFAULT_SUPPORTED_QUARTERS = [
     "2025Q4",
 ]
 
+LATEST_REPORTED_NATURAL_QUARTER_BY_COMPANY = {
+    "amazon": "2026Q1",
+    "asml": "2026Q1",
+    "avgo": "2026Q1",
+    "costco": "2026Q1",
+    "ibm": "2026Q1",
+    "jnj": "2026Q1",
+    "jpm": "2026Q1",
+    "meta": "2026Q1",
+    "microsoft": "2026Q1",
+    "micron": "2026Q1",
+    "oracle": "2026Q1",
+    "samsung": "2026Q1",
+    "starbucks": "2026Q1",
+    "tsla": "2026Q1",
+    "tsmc": "2026Q1",
+    "visa": "2026Q1",
+}
+
+
+def default_supported_quarters_for_company(company_id: str) -> list[str]:
+    quarters = list(DEFAULT_SUPPORTED_QUARTERS)
+    latest_quarter = LATEST_REPORTED_NATURAL_QUARTER_BY_COMPANY.get(company_id)
+    if latest_quarter and latest_quarter not in quarters:
+        quarters.append(latest_quarter)
+    return quarters
+
 
 def build_company(
     company_id: str,
@@ -66,7 +93,7 @@ def build_company(
             "theme_pattern": theme_pattern,
         },
         "structure_priority": structure_priority or ["management"],
-        "supported_quarters": list(DEFAULT_SUPPORTED_QUARTERS),
+        "supported_quarters": default_supported_quarters_for_company(company_id),
         "ir_url": ir_url or "",
         "display_order": display_order,
         "quarter_label_mode": quarter_label_mode or "natural",
@@ -227,6 +254,8 @@ COMPANY_REGISTRY = {
             "filing_forms": ["10-Q", "10-K"],
         },
         segment_order=[
+            "Media",
+            "Electronics and other general merchandise",
             "North America",
             "International",
             "AWS",
@@ -389,6 +418,58 @@ COMPANY_REGISTRY = {
             "fiscal_year_end_month": 1,
         },
         segment_order=["Walmart U.S.", "Walmart International", "Sam's Club U.S."],
+    ),
+    "mcdonalds": build_company(
+        "mcdonalds",
+        "麦当劳",
+        "McDonald's",
+        "MCD",
+        "全球快餐连锁龙头，以直营与加盟并行模式驱动高利润率和稳定现金流。",
+        "#DA291C",
+        "#FFC72C",
+        "#FDE7E3",
+        "#FFF9F2",
+        "stockanalysis",
+        "mcd",
+        card_headline="同店销售、加盟租金与餐厅利润率共同决定业绩韧性。",
+        ir_url="https://investor.mcdonalds.com/",
+        display_order=12,
+        official_source={
+            "sec_cik": "0000063908",
+            "release_forms": ["8-K"],
+            "filing_forms": ["10-Q", "10-K"],
+            "discovery_sitemaps": ["https://corporate.mcdonalds.com/content/dam/sites/corp/nfl/json/sitemap.json"],
+            "fiscal_year_end_month": 12,
+        },
+        segment_order=[
+            "U.S.",
+            "International Operated Markets",
+            "International Developmental Licensed Markets & Corporate",
+        ],
+    ),
+    "starbucks": build_company(
+        "starbucks",
+        "星巴克",
+        "Starbucks",
+        "SBUX",
+        "全球咖啡连锁龙头，以门店效率、会员运营和国际扩张驱动长期增长。",
+        "#006241",
+        "#1F2937",
+        "#DCFCE7",
+        "#F6FFF9",
+        "stockanalysis",
+        "sbux",
+        card_headline="同店销售、客单价与中国及北美门店效率是核心观察点。",
+        ir_url="https://investor.starbucks.com/",
+        display_order=13,
+        quarter_label_mode="by_period_end_majority",
+        official_source={
+            "sec_cik": "0000829224",
+            "release_forms": ["8-K"],
+            "filing_forms": ["10-Q", "10-K"],
+            "fiscal_year_end_month": 9,
+        },
+        segment_order=["North America", "International", "Channel Development", "Corporate and Other"],
     ),
     "lly": build_company(
         "lly",
@@ -586,6 +667,30 @@ COMPANY_REGISTRY = {
         },
         segment_order=["Net system sales", "Installed Base Management"],
     ),
+    "samsung": build_company(
+        "samsung",
+        "三星电子",
+        "Samsung Electronics",
+        "SSNLF",
+        "全球消费电子、存储、晶圆代工与移动终端龙头，盈利弹性受半导体景气与终端需求共同驱动。",
+        "#1428A0",
+        "#0F172A",
+        "#DBE5FF",
+        "#F7F9FF",
+        "stockanalysis",
+        "ssnlf",
+        money_symbol="₩",
+        currency_code="KRW",
+        structure_priority=["segment", "management"],
+        card_headline="存储价格周期、HBM/先进封装推进与移动终端盈利修复是主线。",
+        ir_url="https://images.samsung.com/is/content/samsung/assets/global/ir/docs/",
+        display_order=18,
+        official_source={
+            "fiscal_year_end_month": 12,
+            "release_document_hints": ["conference", "earnings", "results", "financial highlights"],
+            "filing_forms": [],
+        },
+    ),
     "micron": build_company(
         "micron",
         "美光科技",
@@ -639,6 +744,29 @@ COMPANY_REGISTRY = {
         },
         segment_order=["Cloud", "Software", "Hardware", "Services"],
     ),
+    "ibm": build_company(
+        "ibm",
+        "IBM",
+        "IBM",
+        "IBM",
+        "企业软件、咨询与基础设施并行推进的全球 IT 平台型公司。",
+        "#0F62FE",
+        "#161616",
+        "#D0E2FF",
+        "#F4F9FF",
+        "stockanalysis",
+        "ibm",
+        card_headline="软件增长、咨询恢复与大型主机周期共同决定利润弹性。",
+        ir_url="https://www.ibm.com/investor/",
+        display_order=21,
+        official_source={
+            "sec_cik": "0000051143",
+            "release_forms": ["8-K"],
+            "filing_forms": ["10-Q", "10-K"],
+            "fiscal_year_end_month": 12,
+        },
+        segment_order=["Software", "Consulting", "Infrastructure", "Financing"],
+    ),
     "costco": build_company(
         "costco",
         "好市多",
@@ -662,6 +790,29 @@ COMPANY_REGISTRY = {
             "fiscal_year_end_month": 8,
         },
         segment_order=["Net sales", "Membership fees"],
+    ),
+    "microstrategy": build_company(
+        "microstrategy",
+        "微策略",
+        "Strategy",
+        "MSTR",
+        "比特币资产配置与企业分析软件并行驱动、资本结构波动显著的特殊资产负债表公司。",
+        "#F97316",
+        "#111827",
+        "#FFEDD5",
+        "#FFF7ED",
+        "stockanalysis",
+        "mstr",
+        card_headline="比特币持仓、公允价值波动与软件业务韧性共同决定季度解读框架。",
+        ir_url="https://www.strategy.com/investor-relations",
+        display_order=22,
+        official_source={
+            "sec_cik": "0001050446",
+            "release_forms": ["8-K"],
+            "filing_forms": ["10-Q", "10-K"],
+            "fiscal_year_end_month": 12,
+        },
+        segment_order=["Subscription Services", "Product Licenses", "Product Support", "Other Services", "Bitcoin"],
     ),
 }
 
@@ -697,6 +848,7 @@ BRAND_THEME_PATTERN_UPDATES = {
     "asml": "precision",
     "micron": "circuit",
     "oracle": "circuit",
+    "ibm": "grid",
     "costco": "retail",
 }
 SEGMENT_ALIAS_UPDATES = {
@@ -727,8 +879,6 @@ SEGMENT_ALIAS_UPDATES = {
         "Google Network members' properties": "Google Network",
         "Google Network revenues": "Google Network",
         "Network Members properties": "Google Network",
-        "Google other": "Google subscriptions, platforms, and devices",
-        "Google Other": "Google subscriptions, platforms, and devices",
         "Google subscriptions": "Google subscriptions, platforms, and devices",
     },
     "microsoft": {
@@ -756,6 +906,7 @@ SEGMENT_ALIAS_UPDATES = {
         "Aws": "AWS",
         "Amazon Web Services": "AWS",
         "Amazon web services": "AWS",
+        "Other (1)": "Other",
         "Online stores revenue": "Online stores",
         "Third-party seller services revenue": "Third-party seller services",
         "Advertising services revenue": "Advertising services",
@@ -1012,6 +1163,32 @@ for company_id, report_style in REPORT_STYLE_UPDATES.items():
     COMPANY_REGISTRY[company_id]["report_style"] = report_style
 for company_id, report_visual_style in REPORT_STYLE_VISUAL_UPDATES.items():
     COMPANY_REGISTRY[company_id].setdefault("report_style", {}).update(report_visual_style)
+
+COMPANY_REGISTRY["samsung"]["manual_sources_by_quarter"] = {
+    "2025Q4": [
+        {
+            "label": "Samsung Electronics 4Q 2025 earnings materials",
+            "url": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_4Q_conference_eng.pdf",
+            "kind": "official_release",
+            "role": "earnings_release",
+            "date": "2026-01-29",
+        },
+        {
+            "label": "Samsung Electronics 4Q 2025 investor presentation",
+            "url": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_4Q_conference_eng.pdf",
+            "kind": "presentation",
+            "role": "earnings_presentation",
+            "date": "2026-01-29",
+        },
+        {
+            "label": "Samsung Electronics 4Q 2025 conference materials",
+            "url": "https://images.samsung.com/is/content/samsung/assets/global/ir/docs/2025_4Q_conference_eng.pdf",
+            "kind": "call_summary",
+            "role": "earnings_call",
+            "date": "2026-01-29",
+        },
+    ]
+}
 
 
 QUARTER_FIXTURES = {

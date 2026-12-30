@@ -2,7 +2,11 @@
 
 Project root: detected automatically, or set `EARNINGS_DIGEST_STUDIO_ROOT=/path/to/repo`.
 
-## Sync Endpoint
+## Widescreen reports
+
+POST a multipart form to `/api/decks` with `company`, `quarter`, optional `history_window` (8–16), `force_refresh` and an optional quarterly CSV as `file`. Read the response `id` and poll `GET /api/decks/{id}` until `status` is `completed` or `failed`. On success, use `preview_url`, `pdf_download_url`, and `html_download_url`. On failure, read `error`. Use `GET /api/template.csv` for the CSV schema.
+
+## Classic sync endpoint
 
 `POST /skill/reports`
 

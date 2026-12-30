@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import gzip
 import json
 import os
 import re
@@ -13,7 +14,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from ..config import CACHE_DIR, NVIDIA_SEGMENT_HISTORY_PATH, TECH_ANALYSIS_DATA_PATH, ensure_directories
-from .seed_data import COMPANY_REGISTRY, QUARTER_FIXTURES
+from .market_data import market_url, parse_tables
+from .quarter_facts import extract_quarters
+from .seed_data import COMPANY_REGISTRY, LATEST_REPORTED_NATURAL_QUARTER_BY_COMPANY, QUARTER_FIXTURES
 
 
 REQUEST_HEADERS = {
@@ -47,6 +50,69 @@ def get_company(company_id: str) -> dict[str, Any]:
         return dict(COMPANY_REGISTRY[company_id])
     except KeyError as exc:
         raise KeyError(f"Unknown company id: {company_id}") from exc
+
+
+def _segment_name_token(value: str) -> str:
+    normalized = str(value or "").strip().casefold()
+    normalized = normalized.replace("&", " and ")
+    normalized = normalized.replace("/", " ")
+    normalized = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", " ", normalized)
+    normalized = re.sub(r"\bservices\b", " service ", normalized)
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _is_direct_segment_alias(alias: str, canonical: str) -> bool:
+    alias_token = _segment_name_token(alias)
+    canonical_token = _segment_name_token(canonical)
+    if not alias_token or not canonical_token:
+        return False
+    if alias_token == canonical_token:
+        return True
+
+    alias_parts = [part for part in alias_token.split(" ") if part]
+    canonical_parts = [part for part in canonical_token.split(" ") if part]
+    alias_set = set(alias_parts)
+    canonical_set = set(canonical_parts)
+    overlap = alias_set.intersection(canonical_set)
+    similarity = SequenceMatcher(None, alias_token, canonical_token).ratio()
+
+    if len(canonical_parts) == 1:
+        canonical_part = canonical_parts[0]
+        if any(
+            part == canonical_part
+            or part.startswith(canonical_part)
+            or canonical_part.startswith(part)
+            or SequenceMatcher(None, part, canonical_part).ratio() >= 0.84
+            for part in alias_parts
+        ):
+            return True
+
+    if len(overlap) >= max(2, min(len(alias_set), len(canonical_set)) - 1):
+        return True
+    if len(overlap) >= 2 and similarity >= 0.62:
+        return True
+    if (alias_token in canonical_token or canonical_token in alias_token) and similarity >= 0.72:
+        return True
+    return similarity >= 0.9
+
+
+def get_segment_alias_map(
+    company: dict[str, Any],
+    *,
+    allow_rollups: bool = True,
+) -> dict[str, str]:
+    alias_map = {
+        str(alias).strip(): str(canonical).strip()
+        for alias, canonical in dict(company.get("segment_aliases") or {}).items()
+        if str(alias).strip() and str(canonical).strip()
+    }
+    if allow_rollups:
+        return alias_map
+    return {
+        alias: canonical
+        for alias, canonical in alias_map.items()
+        if _is_direct_segment_alias(alias, canonical)
+    }
 
 
 def _normalize_company_reference_token(value: str) -> str:
@@ -138,8 +204,6 @@ def resolve_company_reference(reference: str) -> dict[str, Any]:
         )
         if top_score >= 0.82:
             return get_company(top["company_id"])
-        suggestion_text = ", ".join(f"{item['english_name']} ({item['ticker']})" for item in suggestions[:3])
-        raise KeyError(f"Unknown company reference: {reference}. Closest matches: {suggestion_text}")
     raise KeyError(f"Unknown company reference: {reference}")
 
 
@@ -202,6 +266,10 @@ def _parse_period(period: str) -> Tuple[int, int]:
 
 def _sort_periods(periods: List[str]) -> List[str]:
     return sorted(periods, key=_parse_period)
+
+
+def _period_lte(left: str, right: str) -> bool:
+    return _parse_period(left) <= _parse_period(right)
 
 
 def _shift_period(period: str, delta: int) -> str:
@@ -380,7 +448,20 @@ def _extract_financial_series(html: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _stock_analysis_url(company: dict[str, Any]) -> str:
+    ticker = str(company.get("ticker") or company.get("slug") or "").upper()
+    market = company.get("market") or ("KRX" if ticker == "SSNLF" else "SEC")
+    return market_url({"ticker": ticker, "market": market})
+
+
 def _build_remote_series(company: dict[str, Any], html: str) -> dict[str, Any]:
+    # Current pages display standardized accounts in a table. Older pages
+    # embedded arrays in script tags without the table headers.
+    if "Fiscal Quarter" in html and "Period Ending" in html:
+        rows = parse_tables(html, _stock_analysis_url(company))
+        if not rows:
+            raise ValueError("No quarterly revenue and earnings in the financial table.")
+        return _series_from_quarters(rows, rows[-1]["currency"])
     rows = _extract_financial_series(html)
     currency_code = _extract_financial_currency(html)
     revenue = {}
@@ -400,23 +481,13 @@ def _build_remote_series(company: dict[str, Any], html: str) -> dict[str, Any]:
         period_meta[period] = {"date_key": row["date_key"]}
 
     periods = _sort_periods(periods)
-    revenue_growth = {}
-    for index, period in enumerate(periods):
-        if index < 4:
-            continue
-        previous_period = periods[index - 4]
-        current_revenue = revenue.get(period)
-        previous_revenue = revenue.get(previous_period)
-        if current_revenue and previous_revenue:
-            revenue_growth[period] = ((current_revenue - previous_revenue) / abs(previous_revenue)) * 100
-
     return {
         "periods": periods,
         "series": {
             "revenue": revenue,
             "earnings": earnings,
             "grossMargin": gross_margin,
-            "revenueGrowth": revenue_growth,
+            "revenueGrowth": _annual_growth(revenue),
             "roe": {},
             "periodMeta": period_meta,
             "currency_code": currency_code,
@@ -435,11 +506,15 @@ def _companyfacts_ttl_seconds() -> int:
     return RECENT_COMPANYFACTS_TTL_SECONDS if date.today().year >= 2025 else HISTORICAL_COMPANYFACTS_TTL_SECONDS
 
 
-def _load_companyfacts(company: dict[str, Any], refresh: bool = False) -> Optional[dict[str, Any]]:
+def _load_companyfacts(
+    company: dict[str, Any], refresh: bool = False, *, fetch_missing: bool = True
+) -> Optional[dict[str, Any]]:
     sec_cik = str(company.get("official_source", {}).get("sec_cik") or "")
     if not sec_cik:
         return None
     cache_path = _companyfacts_cache_path(str(company["id"]))
+    if not fetch_missing or _source_fetch_disabled():
+        return json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else None
     if cache_path.exists() and not refresh and _companyfacts_cache_is_fresh(cache_path, _companyfacts_ttl_seconds()):
         return json.loads(cache_path.read_text(encoding="utf-8"))
     url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{sec_cik}.json"
@@ -452,100 +527,15 @@ def _load_companyfacts(company: dict[str, Any], refresh: bool = False) -> Option
         if cache_path.exists():
             return json.loads(cache_path.read_text(encoding="utf-8"))
         return None
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return payload
-
-
-def _concept_unit_items(
-    payload: dict[str, Any],
-    concept_name: str,
-    preferred_currency_code: Optional[str] = None,
-) -> list[dict[str, Any]]:
-    concept = payload.get("facts", {}).get("us-gaap", {}).get(concept_name)
-    if not isinstance(concept, dict):
-        return []
-    items: list[dict[str, Any]] = []
-    units = concept.get("units", {})
-    preferred = str(preferred_currency_code or "").upper().strip()
-    candidate_units: list[str] = []
-    if preferred and preferred in units:
-        candidate_units.append(preferred)
-    candidate_units.extend(
-        unit_name
-        for unit_name in units.keys()
-        if re.fullmatch(r"[A-Z]{3}", str(unit_name).upper().strip())
-        and unit_name not in candidate_units
-    )
-    for unit_name in candidate_units:
-        values = units.get(unit_name)
-        if isinstance(values, list):
-            items.extend(value for value in values if isinstance(value, dict))
-    return items
-
-
-def _fact_duration_days(item: dict[str, Any]) -> Optional[int]:
-    start = str(item.get("start") or "")
-    end = str(item.get("end") or "")
-    try:
-        return (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
-    except ValueError:
-        return None
-
-
-def _fact_form_priority(form: str) -> int:
-    order = {"10-Q": 0, "10-K": 1, "6-K": 2, "20-F": 3, "8-K": 4}
-    return order.get(str(form or "").upper(), 9)
-
-
-def _fact_quarter_label(item: dict[str, Any]) -> Optional[str]:
-    end = str(item.get("end") or "")
-    return _calendar_quarter_from_period_end(end)
-
-
-def _instant_concept_map(
-    payload: dict[str, Any],
-    concept_names: list[str],
-    preferred_currency_code: Optional[str] = None,
-) -> dict[str, dict[str, Any]]:
-    selected: dict[str, dict[str, Any]] = {}
-    for concept_name in concept_names:
-        for item in _concept_unit_items(payload, concept_name, preferred_currency_code=preferred_currency_code):
-            period = _fact_quarter_label(item)
-            value = item.get("val")
-            if period is None or value is None:
-                continue
-            score = 0
-            frame = str(item.get("frame") or "")
-            if period in frame:
-                score += 30
-            score -= _fact_form_priority(str(item.get("form") or "")) * 3
-            filed = str(item.get("filed") or "")
-            candidate = dict(item)
-            candidate["_score"] = score
-            candidate["_concept"] = concept_name
-            current = selected.get(period)
-            if current is None:
-                selected[period] = candidate
-                continue
-            current_key = (
-                int(current.get("_score") or 0),
-                str(current.get("filed") or ""),
-                -_fact_form_priority(str(current.get("form") or "")),
-            )
-            candidate_key = (
-                int(candidate.get("_score") or 0),
-                filed,
-                -_fact_form_priority(str(candidate.get("form") or "")),
-            )
-            if candidate_key > current_key:
-                selected[period] = candidate
-    return selected
 
 
 def _compute_ttm_roe_series(periods: list[str], earnings: dict[str, int], equity: dict[str, int]) -> dict[str, float]:
     roe: dict[str, float] = {}
     for index, period in enumerate(periods):
-        if index < 3:
+        if index < 3 or _shift_period(period, -3) != periods[index - 3]:
             continue
         earnings_window = [earnings.get(periods[position]) for position in range(index - 3, index + 1)]
         if any(value is None for value in earnings_window):
@@ -564,273 +554,123 @@ def _compute_ttm_roe_series(periods: list[str], earnings: dict[str, int], equity
     return roe
 
 
-def _quarterly_concept_map(
-    payload: dict[str, Any],
-    concept_names: list[str],
-    preferred_currency_code: Optional[str] = None,
-) -> dict[str, dict[str, Any]]:
-    selected: dict[str, dict[str, Any]] = {}
-    for concept_name in concept_names:
-        for item in _concept_unit_items(payload, concept_name, preferred_currency_code=preferred_currency_code):
-            period = _fact_quarter_label(item)
-            duration_days = _fact_duration_days(item)
-            value = item.get("val")
-            if period is None or value is None or duration_days is None:
-                continue
-            if duration_days < 70 or duration_days > 110:
-                continue
-            score = 0
-            frame = str(item.get("frame") or "")
-            if period in frame:
-                score += 30
-            score += max(0, 24 - abs(duration_days - 91))
-            score -= _fact_form_priority(str(item.get("form") or "")) * 3
-            filed = str(item.get("filed") or "")
-            candidate = dict(item)
-            candidate["_score"] = score
-            candidate["_concept"] = concept_name
-            current = selected.get(period)
-            if current is None:
-                selected[period] = candidate
-                continue
-            current_key = (
-                int(current.get("_score") or 0),
-                str(current.get("filed") or ""),
-                -_fact_form_priority(str(current.get("form") or "")),
-            )
-            candidate_key = (
-                int(candidate.get("_score") or 0),
-                filed,
-                -_fact_form_priority(str(candidate.get("form") or "")),
-            )
-            if candidate_key > current_key:
-                selected[period] = candidate
-    return selected
+@lru_cache(maxsize=32)
+def _offline_quarters(cik: str) -> list[dict]:
+    if not re.fullmatch(r"[0-9]{10}", cik):
+        return []
+    path = Path(__file__).resolve().parents[1] / "data" / "quarters" / f"{cik}.json.gz"
+    if not path.is_file():
+        return []
+    return json.loads(gzip.decompress(path.read_bytes()))
 
 
-def _annual_concept_map(
-    payload: dict[str, Any],
-    concept_names: list[str],
-    preferred_currency_code: Optional[str] = None,
-) -> dict[str, dict[str, Any]]:
-    selected: dict[str, dict[str, Any]] = {}
-    for concept_name in concept_names:
-        for item in _concept_unit_items(payload, concept_name, preferred_currency_code=preferred_currency_code):
-            period = _fact_quarter_label(item)
-            duration_days = _fact_duration_days(item)
-            value = item.get("val")
-            if period is None or value is None or duration_days is None:
-                continue
-            if duration_days < 320:
-                continue
-            score = 0
-            frame = str(item.get("frame") or "")
-            if re.fullmatch(r"CY\d{4}", frame):
-                score += 25
-            if str(item.get("fp") or "").upper() == "FY":
-                score += 10
-            score -= _fact_form_priority(str(item.get("form") or "")) * 3
-            filed = str(item.get("filed") or "")
-            candidate = dict(item)
-            candidate["_score"] = score
-            candidate["_concept"] = concept_name
-            current = selected.get(period)
-            if current is None:
-                selected[period] = candidate
-                continue
-            current_key = (
-                int(current.get("_score") or 0),
-                str(current.get("filed") or ""),
-                -_fact_form_priority(str(current.get("form") or "")),
-            )
-            candidate_key = (
-                int(candidate.get("_score") or 0),
-                filed,
-                -_fact_form_priority(str(candidate.get("form") or "")),
-            )
-            if candidate_key > current_key:
-                selected[period] = candidate
-    return selected
+@lru_cache(maxsize=8)
+def _disk_quarters(path: Path, modified_ns: int, size: int) -> list[dict]:
+    # Cache the compact normalized rows, never the multi-megabyte source.
+    # File metadata invalidates the result on an external cache refresh.
+    return extract_quarters(json.loads(path.read_text(encoding="utf-8")), include_cash_only=True)
 
 
-def _apply_annual_delta_fill(
-    metric_map: dict[str, int],
-    annual_map: dict[str, dict[str, Any]],
-    period_meta: dict[str, dict[str, str]],
-) -> None:
-    for period, annual_item in annual_map.items():
-        if metric_map.get(period) is not None:
+def _company_quarters(company: dict[str, Any], *, fetch_missing: bool = True) -> list[dict]:
+    cache_path = _companyfacts_cache_path(str(company["id"]))
+    if cache_path.is_file() and (
+        not fetch_missing or _source_fetch_disabled()
+        or _companyfacts_cache_is_fresh(cache_path, _companyfacts_ttl_seconds())
+    ):
+        info = cache_path.stat()
+        return _disk_quarters(cache_path, info.st_mtime_ns, info.st_size)
+    payload = _load_companyfacts(company, fetch_missing=fetch_missing)
+    if payload:
+        return extract_quarters(payload, include_cash_only=True)
+    return _offline_quarters(str(company.get("official_source", {}).get("sec_cik") or ""))
+
+
+def _annual_growth(revenue: dict[str, float]) -> dict[str, float]:
+    growth = {}
+    for period, current in revenue.items():
+        previous = revenue.get(_shift_period(period, -4))
+        if previous not in (None, 0) and current is not None:
+            growth[period] = (current - previous) / abs(previous) * 100
+    return growth
+
+
+def _series_from_quarters(rows: list[dict], preferred_currency_code: Optional[str]) -> dict[str, Any]:
+    # SEC rows share a unit and real period boundaries. A missing fiscal quarter
+    # must not shift the YoY comparison by one row, or be treated as zero.
+    currency = preferred_currency_code or (rows[-1]["currency"] if rows else "")
+    revenue, earnings, gross_margin, equity, period_meta = {}, {}, {}, {}, {}
+    for row in rows:
+        if row["currency"] != currency or (row["revenue"] is None and row["net_income"] is None):
             continue
-        annual_value = annual_item.get("val")
-        if annual_value is None:
-            continue
-        prev_periods = [_shift_period(period, -offset) for offset in (1, 2, 3)]
-        prev_values = [metric_map.get(token) for token in prev_periods]
-        if any(value is None for value in prev_values):
-            continue
-        derived = float(annual_value) - sum(float(value) for value in prev_values if value is not None)
-        if abs(derived) < 0.5:
-            derived = 0.0
-        annual_abs = abs(float(annual_value))
-        if annual_abs > 0 and abs(derived) > annual_abs * 1.4:
-            continue
-        metric_map[period] = int(round(derived))
-        period_meta.setdefault(
-            period,
-            {
-                "date_key": str(annual_item.get("end") or ""),
-                "filed": str(annual_item.get("filed") or ""),
-                "form": str(annual_item.get("form") or ""),
-                "accn": str(annual_item.get("accn") or ""),
-                "derived_from_annual": "1",
-            },
-        )
-
-
-def _build_companyfacts_series(
-    payload: dict[str, Any],
-    preferred_currency_code: Optional[str] = None,
-) -> dict[str, Any]:
-    revenue_candidates = _quarterly_concept_map(
-        payload,
-        [
-            "RevenueFromContractWithCustomerExcludingAssessedTax",
-            "RevenueFromContractWithCustomerIncludingAssessedTax",
-            "SalesRevenueNet",
-            "SalesRevenueGoodsNet",
-            "SalesRevenueServicesNet",
-            "RevenuesNetOfInterestExpense",
-            "Revenues",
-            "Revenue",
-        ],
-        preferred_currency_code=preferred_currency_code,
-    )
-    earnings_candidates = _quarterly_concept_map(
-        payload,
-        ["NetIncomeLoss", "ProfitLoss"],
-        preferred_currency_code=preferred_currency_code,
-    )
-    gross_profit_candidates = _quarterly_concept_map(
-        payload,
-        ["GrossProfit"],
-        preferred_currency_code=preferred_currency_code,
-    )
-    annual_revenue_candidates = _annual_concept_map(
-        payload,
-        [
-            "RevenueFromContractWithCustomerExcludingAssessedTax",
-            "RevenueFromContractWithCustomerIncludingAssessedTax",
-            "SalesRevenueNet",
-            "SalesRevenueGoodsNet",
-            "SalesRevenueServicesNet",
-            "RevenuesNetOfInterestExpense",
-            "Revenues",
-            "Revenue",
-        ],
-        preferred_currency_code=preferred_currency_code,
-    )
-    annual_earnings_candidates = _annual_concept_map(
-        payload,
-        ["NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"],
-        preferred_currency_code=preferred_currency_code,
-    )
-    equity_candidates = _instant_concept_map(
-        payload,
-        [
-            "StockholdersEquity",
-            "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
-            "CommonStockholdersEquity",
-            "PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest",
-        ],
-        preferred_currency_code=preferred_currency_code,
-    )
-
-    revenue: dict[str, int] = {}
-    earnings: dict[str, int] = {}
-    gross_margin: dict[str, float] = {}
-    equity: dict[str, int] = {}
-    period_meta: dict[str, dict[str, str]] = {}
-
-    for period, item in revenue_candidates.items():
-        value = item.get("val")
-        if value is None:
-            continue
-        revenue[period] = int(float(value))
+        period = row["period"]
+        if row["revenue"] is not None:
+            revenue[period] = row["revenue"]
+        if row["net_income"] is not None:
+            earnings[period] = row["net_income"]
+        if row.get("equity") is not None:
+            equity[period] = row["equity"]
+        if row.get("gross_profit") is not None and row["revenue"]:
+            gross_margin[period] = row["gross_profit"] / row["revenue"] * 100
         period_meta[period] = {
-            "date_key": str(item.get("end") or ""),
-            "filed": str(item.get("filed") or ""),
-            "form": str(item.get("form") or ""),
-            "accn": str(item.get("accn") or ""),
+            "date_key": row["end"], "filed": row.get("filed", ""),
+            "form": row.get("form", ""), "accn": row.get("accession", ""),
         }
-    for period, item in earnings_candidates.items():
-        value = item.get("val")
-        if value is None:
-            continue
-        earnings[period] = int(float(value))
-        period_meta.setdefault(
-            period,
-            {
-                "date_key": str(item.get("end") or ""),
-                "filed": str(item.get("filed") or ""),
-                "form": str(item.get("form") or ""),
-                "accn": str(item.get("accn") or ""),
-            },
-        )
-    _apply_annual_delta_fill(revenue, annual_revenue_candidates, period_meta)
-    _apply_annual_delta_fill(earnings, annual_earnings_candidates, period_meta)
-    for period, item in gross_profit_candidates.items():
-        gross_profit_value = item.get("val")
-        revenue_value = revenue.get(period)
-        if gross_profit_value is None or revenue_value in (None, 0):
-            continue
-        gross_margin[period] = float(gross_profit_value) / float(revenue_value) * 100
-        period_meta.setdefault(
-            period,
-            {
-                "date_key": str(item.get("end") or ""),
-                "filed": str(item.get("filed") or ""),
-                "form": str(item.get("form") or ""),
-                "accn": str(item.get("accn") or ""),
-            },
-        )
-    for period, item in equity_candidates.items():
-        value = item.get("val")
-        if value is None:
-            continue
-        equity[period] = int(float(value))
-        period_meta.setdefault(
-            period,
-            {
-                "date_key": str(item.get("end") or ""),
-                "filed": str(item.get("filed") or ""),
-                "form": str(item.get("form") or ""),
-                "accn": str(item.get("accn") or ""),
-            },
-        )
-
-    periods = _sort_periods(sorted({*revenue.keys(), *earnings.keys(), *gross_margin.keys(), *equity.keys()}))
-    revenue_growth: dict[str, float] = {}
-    for index, period in enumerate(periods):
-        if index < 4:
-            continue
-        previous_period = periods[index - 4]
-        current_revenue = revenue.get(period)
-        previous_revenue = revenue.get(previous_period)
-        if current_revenue not in (None, 0) and previous_revenue not in (None, 0):
-            revenue_growth[period] = ((float(current_revenue) - float(previous_revenue)) / abs(float(previous_revenue))) * 100
-    roe = _compute_ttm_roe_series(periods, earnings, equity)
-
+    periods = _sort_periods(list(period_meta))
     return {
         "periods": periods,
         "series": {
             "revenue": revenue,
             "earnings": earnings,
             "grossMargin": gross_margin,
-            "revenueGrowth": revenue_growth,
-            "roe": roe,
+            "revenueGrowth": _annual_growth(revenue),
+            "roe": _compute_ttm_roe_series(periods, earnings, equity),
             "equity": equity,
             "periodMeta": period_meta,
+            "currency_code": currency,
         },
+    }
+
+
+def _build_companyfacts_series(
+    payload: dict[str, Any],
+    preferred_currency_code: Optional[str] = None,
+) -> dict[str, Any]:
+    return _series_from_quarters(extract_quarters(payload), preferred_currency_code)
+
+
+def get_companyfacts_quarter_supplement(company_id: str, calendar_quarter: str) -> dict[str, Optional[float]]:
+    company = get_company(company_id)
+    preferred_currency_code = str(company.get("currency_code") or "USD")
+    quarter = next(
+        (item for item in _company_quarters(company)
+         if item["period"] == calendar_quarter and item["currency"] == preferred_currency_code),
+        None,
+    )
+    if not quarter:
+        return {}
+
+    def _metric_bn(name: str) -> Optional[float]:
+        value = quarter[name]
+        return None if value is None else round(value / 1_000_000_000.0, 3)
+
+    operating_cash_flow_bn = _metric_bn("operating_cash_flow")
+    capital_expenditures_bn = _metric_bn("capex")
+    free_cash_flow_bn = None
+    if operating_cash_flow_bn is not None and capital_expenditures_bn is not None:
+        free_cash_flow_bn = round(operating_cash_flow_bn - capital_expenditures_bn, 3)
+    share_repurchases_bn = _metric_bn("buybacks")
+    dividends_bn = _metric_bn("dividends")
+    capital_return_bn = None
+    if share_repurchases_bn is not None and dividends_bn is not None:
+        capital_return_bn = round(float(share_repurchases_bn) + float(dividends_bn), 3)
+
+    return {
+        "operating_cash_flow_bn": operating_cash_flow_bn,
+        "capital_expenditures_bn": capital_expenditures_bn,
+        "free_cash_flow_bn": free_cash_flow_bn,
+        "share_repurchases_bn": share_repurchases_bn,
+        "dividends_bn": dividends_bn,
+        "capital_return_bn": capital_return_bn,
     }
 
 
@@ -850,38 +690,30 @@ def _merge_official_series(
     for metric_key in ("revenue", "earnings", "grossMargin", "revenueGrowth", "roe", "equity", "periodMeta"):
         merged[metric_key] = dict(merged.get(metric_key) or {})
 
+    if series.get("currency_code") and series["currency_code"] != official_series.get("currency_code"):
+        return periods, series
+
+    # Some historical local labels represent fiscal quarters. Overlay each
+    # complete SEC observation as a unit, including its *actual* period end.
     for period in official_periods:
+        if not _quarter_has_core_metrics(period, official_series):
+            continue
         if period not in periods:
             periods.append(period)
-        official_revenue = official_series.get("revenue", {}).get(period)
-        if merged["revenue"].get(period) is None and official_revenue is not None:
-            merged["revenue"][period] = official_revenue
-        official_earnings = official_series.get("earnings", {}).get(period)
-        if merged["earnings"].get(period) is None and official_earnings is not None:
-            merged["earnings"][period] = official_earnings
-        official_margin = official_series.get("grossMargin", {}).get(period)
-        if merged["grossMargin"].get(period) is None and official_margin is not None:
-            merged["grossMargin"][period] = official_margin
-        official_growth = official_series.get("revenueGrowth", {}).get(period)
-        if merged["revenueGrowth"].get(period) is None and official_growth is not None:
-            merged["revenueGrowth"][period] = official_growth
-        official_equity = official_series.get("equity", {}).get(period)
-        if official_equity is not None:
-            merged["equity"][period] = official_equity
-        if period not in merged["periodMeta"] and official_series.get("periodMeta", {}).get(period):
-            merged["periodMeta"][period] = dict(official_series["periodMeta"][period])
+        for key in ("revenue", "earnings", "grossMargin", "equity", "periodMeta"):
+            if period in official_series[key]:
+                merged[key][period] = official_series[key][period]
+            else:
+                merged[key].pop(period, None)
 
-    authoritative_roe = _compute_ttm_roe_series(_sort_periods(periods), merged["earnings"], merged["equity"])
-    if authoritative_roe:
-        merged["roe"] = authoritative_roe
-    else:
-        merged["roe"] = {}
-
-    return _sort_periods(periods), merged
+    periods = _sort_periods(periods)
+    merged["revenueGrowth"] = _annual_growth(merged["revenue"])
+    merged["roe"] = _compute_ttm_roe_series(periods, merged["earnings"], merged["equity"])
+    return periods, merged
 
 
 def _fetch_remote_company_series(company: dict[str, Any]) -> dict[str, Any]:
-    url = f"https://stockanalysis.com/stocks/{company['slug']}/financials/?p=quarterly"
+    url = _stock_analysis_url(company)
     last_exc: Optional[Exception] = None
     for _ in range(max(1, int(REMOTE_SERIES_FETCH_ATTEMPTS))):
         try:
@@ -889,11 +721,17 @@ def _fetch_remote_company_series(company: dict[str, Any]) -> dict[str, Any]:
                 response = client.get(url)
                 response.raise_for_status()
                 payload = _build_remote_series(company, response.text)
+                if not _series_payload_has_core_metrics(payload):
+                    raise ValueError("No complete quarterly observations available.")
             cache_path = _cache_path(company["id"])
             cache_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
             return payload
         except httpx.HTTPError as exc:
             last_exc = exc
+        except ValueError as exc:
+            # A different symbol, unsupported period or a changed schema
+            # should fall back to SEC data without retrying the same page.
+            raise RuntimeError(f"Quarterly series for {company['id']} failed validation.") from exc
     company_id = str(company.get("id") or "")
     raise RuntimeError(
         f"Unable to fetch quarterly series for {company_id} after {REMOTE_SERIES_FETCH_ATTEMPTS} attempts."
@@ -907,7 +745,7 @@ def _load_cached_remote_series(company_id: str) -> Optional[dict[str, Any]]:
     return json.loads(cache_path.read_text(encoding="utf-8"))
 
 
-def get_company_series(company_id: str) -> tuple[list[str], dict[str, Any]]:
+def get_company_series(company_id: str, *, fetch_missing: bool = True) -> tuple[list[str], dict[str, Any]]:
     company = get_company(company_id)
     if company["data_provider"] == "local":
         dataset = load_financial_source_data()
@@ -915,13 +753,9 @@ def get_company_series(company_id: str) -> tuple[list[str], dict[str, Any]]:
         series = dict(dataset["companies"][company["series_key"]])
         series["equity"] = dict(series.get("equity") or {})
         series["currency_code"] = company.get("currency_code", "USD")
-        companyfacts_payload = _load_companyfacts(company)
-        if companyfacts_payload:
-            official_series = _build_companyfacts_series(
-                companyfacts_payload,
-                preferred_currency_code=str(company.get("currency_code") or "USD"),
-            )
-            periods, series = _merge_official_series(list(periods), series, official_series)
+        rows = _company_quarters(company, fetch_missing=fetch_missing)
+        official_series = _series_from_quarters(rows, series["currency_code"])
+        periods, series = _merge_official_series(list(periods), series, official_series)
         series["roe"] = _compute_ttm_roe_series(_sort_periods(list(periods)), dict(series.get("earnings") or {}), dict(series.get("equity") or {}))
         available_periods = [period for period in periods if _quarter_has_core_metrics(period, series)]
         if company.get("quarter_label_mode") not in (None, "natural"):
@@ -929,32 +763,25 @@ def get_company_series(company_id: str) -> tuple[list[str], dict[str, Any]]:
             available_periods = [period for period in available_periods if _quarter_has_core_metrics(period, series)]
         return available_periods, series
 
-    companyfacts_payload = _load_companyfacts(company)
-    official_series = (
-        _build_companyfacts_series(
-            companyfacts_payload,
-            preferred_currency_code=str(company.get("currency_code") or "USD"),
-        )
-        if companyfacts_payload
-        else None
-    )
+    rows = _company_quarters(company, fetch_missing=fetch_missing)
+    official_series = _series_from_quarters(rows, str(company.get("currency_code") or "USD")) if rows else None
 
     cached = _load_cached_remote_series(company_id)
+    official_has_core_metrics = _series_payload_has_core_metrics(official_series)
     if cached:
         payload = cached
-    elif _source_fetch_disabled():
-        if official_series and list(official_series.get("periods") or []):
+    elif not fetch_missing or _source_fetch_disabled():
+        if official_has_core_metrics:
             payload = official_series
         else:
             raise RuntimeError(
-                f"Quarterly series cache missing for {company_id} while {DISABLE_SOURCE_FETCH_ENV}=1. "
-                "Warm the cache first or unset the environment variable."
+                f"Quarterly series cache missing or incomplete for {company_id} while source fetching is disabled."
             )
     else:
         try:
             payload = _fetch_remote_company_series(company)
         except RuntimeError:
-            if official_series and list(official_series.get("periods") or []):
+            if official_has_core_metrics:
                 payload = official_series
             else:
                 raise
@@ -975,7 +802,7 @@ def get_company_series(company_id: str) -> tuple[list[str], dict[str, Any]]:
 def get_company_periods(company_id: str, fetch_missing: bool = True) -> list[str]:
     company = get_company(company_id)
     if company["data_provider"] == "local":
-        return get_company_series(company_id)[0]
+        return get_company_series(company_id, fetch_missing=fetch_missing)[0]
     if fetch_missing:
         return get_company_series(company_id)[0]
     cached = _load_cached_remote_series(company_id)
@@ -993,14 +820,26 @@ def get_supported_quarters(
     history_window: int = 12,
     fetch_missing: bool = True,
 ) -> list[str]:
+    company = get_company(company_id)
     periods, series = get_company_series(company_id) if fetch_missing else (get_company_periods(company_id, fetch_missing=False), {})
     periods = _sort_periods(list(dict.fromkeys(periods)))
+    latest_reported_quarter = LATEST_REPORTED_NATURAL_QUARTER_BY_COMPANY.get(company_id) or next(
+        reversed(list(company.get("supported_quarters") or [])),
+        "",
+    )
+    if latest_reported_quarter:
+        periods = [period for period in periods if _period_lte(period, latest_reported_quarter)]
     if history_window <= 1:
         return [period for period in periods if _quarter_has_core_metrics(period, series)]
-    if len(periods) < history_window:
+    if len(periods) < history_window and not company.get("official_source"):
         return []
-    candidates = periods[history_window - 1 :]
-    return [period for period in candidates if _quarter_is_report_ready(period, periods, series, history_window)]
+    candidates = periods[history_window - 1 :] if len(periods) >= history_window else list(periods)
+    return [
+        period
+        for period in candidates
+        if _quarter_is_report_ready(period, periods, series, history_window)
+        or _quarter_is_sparse_official_report_ready(company, period, periods, series, history_window)
+    ]
 
 
 def _quarter_has_core_metrics(period: str, series: dict[str, Any]) -> bool:
@@ -1009,6 +848,27 @@ def _quarter_has_core_metrics(period: str, series: dict[str, Any]) -> bool:
     revenue = series.get("revenue", {}).get(period)
     earnings = series.get("earnings", {}).get(period)
     return revenue is not None and earnings is not None
+
+
+def _series_payload_has_core_metrics(payload: Optional[dict[str, Any]]) -> bool:
+    if not payload:
+        return False
+    periods = [str(period) for period in list(payload.get("periods") or []) if str(period)]
+    series = dict(payload.get("series") or {})
+    return any(_quarter_has_core_metrics(period, series) for period in periods)
+
+
+def _periods_are_consecutive_quarters(periods: list[str]) -> bool:
+    normalized = [str(period) for period in periods if str(period)]
+    if len(normalized) <= 1:
+        return True
+    ordered = _sort_periods(list(normalized))
+    for previous, current in zip(ordered, ordered[1:]):
+        previous_year, previous_quarter = _parse_period(previous)
+        current_year, current_quarter = _parse_period(current)
+        if (current_year * 4 + current_quarter) - (previous_year * 4 + previous_quarter) != 1:
+            return False
+    return True
 
 
 def _quarter_is_report_ready(
@@ -1028,11 +888,38 @@ def _quarter_is_report_ready(
     window = periods[start_index : end_index + 1]
     if len(window) < history_window:
         return False
+    if not _periods_are_consecutive_quarters(window):
+        return False
     complete_count = sum(1 for item in window if _quarter_has_core_metrics(item, series))
     # For one-click report stability, only expose quarters whose historical
     # window has complete revenue + net-income coverage.
     required_count = history_window
     return complete_count >= required_count
+
+
+def _quarter_is_sparse_official_report_ready(
+    company: dict[str, Any],
+    period: str,
+    periods: list[str],
+    series: dict[str, Any],
+    history_window: int,
+) -> bool:
+    if not company.get("official_source"):
+        return False
+    if company.get("data_provider") == "local":
+        return False
+    if not _quarter_has_core_metrics(period, series):
+        return False
+    if period not in periods or not periods:
+        return False
+    earliest = periods[0]
+    earliest_year, earliest_quarter = _parse_period(earliest)
+    current_year, current_quarter = _parse_period(period)
+    if not earliest_year or not current_year:
+        return False
+    earliest_index = earliest_year * 4 + (earliest_quarter - 1)
+    current_index = current_year * 4 + (current_quarter - 1)
+    return (current_index - earliest_index + 1) >= int(history_window)
 
 
 @lru_cache(maxsize=4)
