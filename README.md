@@ -2,6 +2,10 @@
 
 输入公司名称或证券代码，选择自然季度，生成中文横版财报。网页可预览、下载 16:9 PDF 和保存离线 HTML。无需模型密钥。
 
+**[打开在线财报库](https://coattail.github.io/Earnings-Digest-Studio/)** · [直接阅读英伟达 2025 Q4](https://coattail.github.io/Earnings-Digest-Studio/?ticker=NVDA&period=2025Q4)
+
+网页版收录 8 家公司的 64 份季度报告，可按名称、代码或自然季度筛选，在线翻页，下载 PDF 和离线 HTML。数据取自仓库内置的 SEC 快照，各公司收录的最后一期可能不同。获取新数据、导入 CSV 或自定义报告请使用[本地版](#快速开始)。
+
 ![英伟达、腾讯控股与贵州茅台的季度财报封面](docs/company-themes.png)
 
 ## 公司风格
@@ -101,3 +105,17 @@ python scripts/verify_decks.py
 ```
 
 第二条命令会在临时目录中离线生成四份真实 PDF，检查文字、来源链接、页数及宽高比，包含历史季度多份申报文件的排版测试。
+
+## GitHub Pages
+
+[Pages 工作流](.github/workflows/pages.yml)在 `main` 的站点、报告模板、快照或构建代码更新时自动发布，也支持在 Actions 中手动运行。构建只发布 `dist/` 目录，使用临时数据目录离线生成每家公司最近 8 个可用季度的报告。站点不会访问本地服务、上传文件和生成历史。要更新报告期，请先[更新财报快照](#离线与数据更新)。
+
+按快速开始安装 Python 依赖、Chromium 和中文字体后，可在本地验证同一套静态站点。
+
+```bash
+python -m scripts.build_pages
+python -m scripts.build_pages_pdfs
+python -m http.server 8080 --bind 127.0.0.1 --directory dist
+```
+
+在浏览器访问 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。网页图标取自 [SVG Logos](https://github.com/gilbarbara/logos) 和 [Simple Icons](https://github.com/simple-icons/simple-icons)，各公司标志仅供识别，权利归原所有者。

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="在 Earnings Digest Studio 阅读英伟达、苹果、微软等公司的中文季度财报，查看营收与利润趋势，下载 16:9 横版 PDF 和离线 HTML。">
+  <title>季度财报工作室 · Earnings Digest Studio</title>
+  <link rel="icon" type="image/svg+xml" href="mark.svg">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="site.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="icon-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="icon-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="icon-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24"><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 15V3m-5 7 5 5 5-5"/></symbol>
+    <symbol id="icon-file" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zm0 0v7h7M9.5 13l-2 2 2 2m5-4 2 2-2 2"/></symbol>
+    <symbol id="icon-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+    <symbol id="icon-book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 4v15c3 0 7 0 10 2 3-2 7-2 10-2V4c-3 0-7 0-10 2v15"/></symbol>
+    <symbol id="icon-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+    <symbol id="icon-cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.5"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="./"><img src="mark.svg" width="35" height="35" alt="">Earnings Digest <span>Studio</span></a>
+      <nav aria-label="项目">
+        <button data-guide><svg><use href="#icon-book"/></svg>使用指南</button>
+        <a class="local" href="https://github.com/coattail/Earnings-Digest-Studio#快速开始" target="_blank" rel="noopener">本地运行<svg><use href="#icon-arrow"/></svg></a>
+        <a class="github" href="https://github.com/coattail/Earnings-Digest-Studio" target="_blank" rel="noopener" aria-label="GitHub 仓库"><img src="icons/github.svg" width="18" height="18" alt=""><span>GitHub</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <noscript>请启用 JavaScript 查看财报库。</noscript>
+    <p id="error" role="alert" hidden>财报库加载失败，请检查网络后<a href="./">重新加载</a>。</p>
+    <section class="studio" aria-labelledby="title">
+      <div class="settings">
+        <h1 id="title">季度财报工作室</h1>
+        <p class="intro">选择公司和季度，在线预览并下载中文财报。</p>
+        <label for="company">公司</label>
+        <div class="field company">
+          <img id="logo" width="30" height="30" alt="">
+          <strong id="name">正在加载…</strong><span id="ticker"></span>
+          <svg><use href="#icon-down"/></svg>
+          <select id="company" disabled></select>
+        </div>
+        <fieldset>
+          <legend>自然季度<button data-guide aria-label="了解自然季度"><svg><use href="#icon-info"/></svg></button></legend>
+          <div class="period">
+            <div class="field year">
+              <svg><use href="#icon-calendar"/></svg>
+              <span id="selected-year"></span>
+              <svg><use href="#icon-down"/></svg>
+              <select aria-label="年份" id="year" disabled></select>
+            </div>
+            <div class="quarters" id="quarters"></div>
+          </div>
+        </fieldset>
+        <div class="downloads">
+          <a class="primary" id="pdf" download><svg><use href="#icon-download"/></svg>下载 PDF</a>
+          <a id="html" download><svg><use href="#icon-file"/></svg>保存 HTML</a>
+        </div>
+      </div>
+      <div class="preview" aria-label="财报预览">
+        <div class="stack">
+          <div class="slide">
+            <iframe id="frame" title="当前报告页" tabindex="-1" aria-hidden="true"></iframe>
+            <button id="open-slide" aria-label="展开阅读当前报告"></button>
+            <span id="loading" role="status">正在加载财报…</span>
+          </div>
+        </div>
+        <div class="toolbar">
+          <button class="round" id="prev" aria-label="上一页" disabled><svg><use href="#icon-left"/></svg></button>
+          <span id="page" aria-live="polite"></span>
+          <button class="round" id="next" aria-label="下一页" disabled><svg><use href="#icon-right"/></svg></button>
+          <button id="expand"><svg><use href="#icon-expand"/></svg>展开阅读</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="library" aria-labelledby="library-title">
+      <div class="library-bar">
+        <h2 id="library-title">财报库</h2>
+        <span id="count" aria-live="polite"></span>
+        <div class="filters">
+          <label class="search">
+            <svg><use href="#icon-search"/></svg>
+            <input type="search" id="query" placeholder="搜索公司或代码" aria-label="搜索公司或代码" maxlength="80" autocomplete="off">
+          </label>
+          <div class="field filter">
+            <span id="filter-name">最新收录</span><svg><use href="#icon-down"/></svg>
+            <select id="filter" aria-label="筛选财报库季度"><option value="">最新收录</option></select>
+          </div>
+        </div>
+      </div>
+      <div class="grid" id="cards"></div>
+      <p id="empty" hidden>没有符合条件的财报。<button id="reset">清除筛选</button></p>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>数据源为 SEC Companyfacts 内置快照，仅供研究参考。</span>
+    <a href="https://github.com/coattail/Earnings-Digest-Studio#快速开始" target="_blank" rel="noopener">本地运行，生成更多公司财报<svg><use href="#icon-arrow"/></svg></a>
+  </footer>
+
+  <dialog id="guide" aria-labelledby="guide-title">
+    <div class="dialog-bar">
+      <h2 id="guide-title">使用指南</h2>
+      <button class="round" data-close aria-label="关闭指南"><svg><use href="#icon-cross"/></svg></button>
+    </div>
+    <h3>收录了哪些报告？</h3>
+    <p>网页版从项目自带的 SEC 公开申报快照生成报告，每家公司收录最近 8 个可用季度。「最新收录」显示各公司在这批数据中的最后一期，可能早于最新披露的财报。</p>
+    <h3>自然季度与财季有什么区别？</h3>
+    <p>这里按报告期中点所在的自然季度归类。例如，英伟达截至 2026 年 1 月 25 日的 FY2026 Q4 归入 2025 Q4。实际截止日和财季见报告封面。</p>
+    <h3>如何阅读和保存？</h3>
+    <p>选择公司和季度，或点击财报库中的公司卡片。用左右方向键翻页，点击封面可连续阅读整份报告。PDF 适合横屏演示，保存 HTML 后可以离线阅读。报告末页列出来源。</p>
+    <h3>如何生成其他财报？</h3>
+    <p>本地版支持在线取数、导入自己的 CSV、调整配色和保留历史记录。</p>
+    <a class="text-link" href="https://github.com/coattail/Earnings-Digest-Studio#快速开始" target="_blank" rel="noopener">查看本地运行步骤<svg><use href="#icon-arrow"/></svg></a>
+  </dialog>
+  <dialog id="reader" aria-labelledby="reader-title">
+    <div class="dialog-bar">
+      <h2 id="reader-title"></h2>
+      <a id="standalone" target="_blank" rel="noopener" aria-label="在新标签页打开"><span>单独打开</span><svg><use href="#icon-arrow"/></svg></a>
+      <a id="reader-pdf" download><svg><use href="#icon-download"/></svg>PDF</a>
+      <button class="round" data-close autofocus aria-label="关闭阅读"><svg><use href="#icon-cross"/></svg></button>
+    </div>
+    <iframe id="document" title="完整季度报告"></iframe>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,204 @@
+:root {
+  --ink: #102e36;
+  --teal: #006e60;
+  --muted: #607579;
+  --line: #dce3df;
+  --mint: #d9f3e9;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: #f8f9f6;
+  -webkit-font-smoothing: antialiased;
+}
+* {box-sizing: border-box}
+body, h1, h2, h3, p, fieldset, legend {margin: 0; padding: 0}
+a, button, select, input {color: inherit; font: inherit}
+a, button {display: inline-flex; align-items: center; gap: 7px; text-decoration: none; cursor: pointer; background: none; border: 0; padding: 0}
+button:disabled, a:not([href]) {opacity: .42; cursor: default}
+a:hover, button:enabled:hover {color: var(--teal)}
+:focus-visible, .field:focus-within, .search:focus-within, .quarters input:focus-visible+span {outline: 3px solid #85cebc; outline-offset: 2px}
+.symbols, [hidden] {display: none !important}
+svg {display: block; width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round}
+.wrap {width: min(1180px, 88%); margin-inline: auto}
+header {border-bottom: 1px solid var(--line)}
+.bar, nav, .toolbar, .library-bar, .dialog-bar, footer, .filters {display: flex; align-items: center}
+.bar {height: 76px; justify-content: space-between}
+.brand {gap: 0; letter-spacing: -.65px; font-size: 21px; font-weight: 680}
+.brand img {margin-right: 11px}
+.brand span {margin-left: 5px; font-weight: 500; color: var(--teal)}
+nav {gap: 30px; font-size: 14px; color: #384f54}
+.local {gap: 3px}
+.local svg, footer svg {width: 16px}
+.github {background: white; border: 1px solid #d6dedb; padding: 8px 15px; border-radius: 9px; font-weight: 550; color: var(--ink)}
+.github:hover, .round:enabled:hover, .downloads a:last-child:hover {border-color: #8cb4ab}
+.studio {display: grid; grid-template-columns: 38% 54%; justify-content: space-between; align-items: center; padding: clamp(46px, 5vw, 74px) 0 clamp(42px, 4.5vw, 68px)}
+h1 {font-size: clamp(36px, 3.55vw, 50px); line-height: 1.24; font-weight: 680; letter-spacing: -.035em}
+.intro {font-size: 16px; margin: 12px 0 31px; color: var(--muted)}
+label, legend {font-size: 14px; font-weight: 560}
+.field, .quarters, .search {display: flex; align-items: center; background: white; border: 1px solid #cfdad6; border-radius: 11px; height: 49px}
+.field {position: relative; gap: 10px; padding: 0 16px; font-size: 16px; font-weight: 500}
+.field:hover, .search:hover {border-color: #89aca5}
+.field select {position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; opacity: 0}
+.field svg, .search svg {color: var(--muted)}
+.field svg:last-of-type {margin-left: auto}
+.company {height: 55px; margin-top: 9px; gap: 12px}
+.company img {object-fit: contain; width: 28px; height: 26px}
+.company strong {font-weight: 590}
+#ticker {color: var(--muted); font-size: 14px; letter-spacing: .02em}
+fieldset {border: 0; margin: 21px 0 26px; min-width: 0}
+legend button {color: var(--muted); vertical-align: middle; margin-left: 6px}
+legend svg {width: 15px; height: 15px}
+.period, .downloads {display: grid; grid-template-columns: minmax(122px, 31%) 1fr; gap: 12px}
+.period {margin-top: 9px}
+.year {padding: 0 12px; gap: 8px}
+.quarters {gap: 3px; padding: 4px}
+.quarters label {position: relative; flex: 1; cursor: pointer}
+.quarters span {border-radius: 7px; display: block; text-align: center; color: #54676d; line-height: 39px; font-size: 15px; font-weight: 540}
+.quarters input {position: absolute; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer}
+.quarters input:disabled {cursor: not-allowed}
+.quarters input:disabled+span {opacity: .35}
+.quarters input:enabled:hover+span {background: #f1f5f3}
+.quarters input:checked+span, .quarters input:checked:hover+span {color: #006353; background: var(--mint); font-weight: 650}
+.downloads {grid-template-columns: 1.25fr 1fr}
+.downloads a {justify-content: center; font-size: 16px; font-weight: 560; height: 51px; border-radius: 11px; background: white; border: 1px solid #c9d6d2; gap: 9px}
+.downloads .primary {background: var(--teal); color: white; border-color: var(--teal)}
+.downloads .primary:hover {background: #00594f; color: white}
+.downloads svg {width: 20px; height: 20px}
+.preview {min-width: 0; isolation: isolate; position: relative; padding: 20px 6px 0}
+.preview::before {content: ""; position: absolute; inset: -10% -9% -3%; background: radial-gradient(circle, #82a49875 .8px, transparent 1.2px) center/15px 15px; mask-image: radial-gradient(ellipse, #000 43%, transparent 73%); z-index: -3}
+.stack {position: relative}
+.stack::before, .stack::after {content: ""; position: absolute; inset: 0; border-radius: 10px; border: 1px solid #c9d9d0; background: #deebe3; z-index: -2; box-shadow: 0 4px 14px #2844360d; transform: translate(1%, -3%) rotate(4.4deg)}
+.stack::after {z-index: -1; background: #fffefa; transform: translate(-.6%, -1%) rotate(-3.2deg)}
+.slide {position: relative; background: #f2f6f4; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 18px 33px -12px #122d3255, 0 2px 4px #152f3324}
+iframe {display: block; border: 0}
+#frame {width: 1280px; height: 720px; position: absolute; transform-origin: 0 0; pointer-events: none}
+#open-slide, #loading {position: absolute; inset: 0; width: 100%; height: 100%}
+#open-slide {cursor: zoom-in}
+#open-slide:focus-visible {outline-offset: -4px}
+#loading {display: grid; place-items: center; color: var(--muted); background: #eef4f1}
+.toolbar {margin-top: 31px; gap: 11px; font-size: 14px}
+.round {background: white; border: 1px solid #d5deda; border-radius: 50%; width: 33px; height: 33px; justify-content: center; flex: none}
+#page {width: 59px; text-align: center; font-size: 14px; color: var(--muted)}
+#expand {margin-left: auto; color: var(--teal); font-weight: 560}
+#expand:hover, footer a:hover, .text-link:hover {text-decoration: underline; text-underline-offset: 4px}
+#library {border-top: 1px solid var(--line); padding: 32px 0 48px}
+.library-bar {gap: 14px; margin-bottom: 21px}
+h2 {font-size: 24px; font-weight: 650; letter-spacing: -.025em}
+#count {font-size: 13px; color: var(--muted)}
+.filters {gap: 10px; margin-left: auto}
+.search, .filter {padding: 0 12px; height: 39px; border-radius: 9px; gap: 8px; font-size: 14px; font-weight: 450; border-color: #d7e0dc}
+.search input {min-width: 0; width: 155px; outline: none; border: 0; padding: 0; background: none}
+.search input::placeholder {color: #768887}
+.filter {min-width: 112px}
+.grid {display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px}
+.card {flex-direction: column; align-items: stretch; justify-content: space-between; gap: 23px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: white; text-align: left; transition: transform .2s, border-color .2s, box-shadow .2s}
+.card[aria-current] {border-color: #369583; box-shadow: inset 0 0 0 .5px #369583}
+.card:hover {border-color: #85b5aa; transform: translateY(-2px); box-shadow: 0 5px 14px #14382d0b}
+.card-head, .metrics {display: flex; align-items: center; gap: 11px}
+.card-head img {width: 33px; height: 31px; object-fit: contain}
+.card-head b {font-weight: 610; font-size: 16px; display: block}
+.card-head small, .card-period {font-size: 12px; color: var(--muted); letter-spacing: .02em; display: block}
+.card-period {margin-left: auto; align-self: flex-start; padding-top: 3px}
+.metrics {justify-content: space-between; align-items: end}
+.metrics small {font-size: 12px; color: var(--muted)}
+.metrics b {display: block; font-size: 24px; font-weight: 630; letter-spacing: -.5px; line-height: 1.35; color: var(--ink); margin: 2px 0}
+.change {display: block; font-size: 12px; font-weight: 500; color: var(--teal)}
+.negative {color: #bf452f}
+.spark {width: 43%; height: auto; margin-bottom: 5px}
+footer {border-top: 1px solid var(--line); color: var(--muted); padding: 25px 0 34px; font-size: 13px; justify-content: space-between; gap: 12px}
+footer a, .text-link, #empty button, #error a {color: var(--teal); font-weight: 550; gap: 3px}
+#empty, #error {padding: 36px 0; color: var(--muted)}
+body:has(dialog[open]) {overflow: hidden}
+dialog {border: 0; color: var(--ink); border-radius: 16px; padding: 28px; width: min(92vw, 555px); max-height: 90dvh; box-shadow: 0 20px 100px #102e3633}
+dialog::backdrop {background: #0b242c99}
+.dialog-bar {gap: 18px}
+.dialog-bar h2 {margin-right: auto; font-size: 21px}
+dialog h3 {font-size: 16px; margin: 21px 0 5px}
+dialog p {color: #4a6367; line-height: 1.7}
+.text-link {margin-top: 14px}
+#reader {width: min(96vw, 1340px); height: 94dvh; max-height: 96dvh; padding: 0; overflow: hidden}
+#reader[open] {display: flex; flex-direction: column}
+#reader .dialog-bar {padding: 12px 20px; color: var(--teal); font-size: 14px}
+#reader h2 {color: var(--ink); font-size: 16px}
+#document {width: 100%; flex: 1}
+@media (max-width: 1160px) {
+  .wrap {width: 92%}
+  .studio {grid-template-columns: 40% 53%}
+  .intro {font-size: 15px}
+  .preview::before {inset-inline: -5%}
+  .card {padding: 15px}
+  .grid {gap: 12px}
+}
+@media (max-width: 960px) {
+  .studio {grid-template-columns: 43% 51%}
+  .downloads a {font-size: 15px}
+  .grid {grid-template-columns: repeat(2, 1fr)}
+  .card {padding: 20px}
+  .spark {max-width: 138px}
+  .period {grid-template-columns: 110px 1fr; gap: 8px}
+  .year {padding: 0 9px; gap: 6px}
+  nav {gap: 19px}
+}
+@media (max-width: 780px) {
+  .wrap {width: min(90%, 585px)}
+  .bar {height: 65px}
+  .brand {font-size: 18px}
+  .brand img {width: 29px; height: 29px; margin-right: 8px}
+  .local, .github span {display: none}
+  nav {gap: 16px}
+  .github {padding: 7px; border: 0; background: none}
+  .github img {width: 20px; height: 20px}
+  .studio {display: flex; flex-direction: column; padding: 34px 0 29px; gap: 32px}
+  .settings, .preview {width: 100%}
+  .intro {font-size: 14px; margin: 8px 0 23px}
+  .company {height: 50px}
+  fieldset {margin: 16px 0 20px}
+  .downloads a {height: 47px}
+  .toolbar {margin-top: 23px}
+  .library-bar {flex-wrap: wrap; gap: 10px; margin-bottom: 15px}
+  .filters {width: 100%; margin-top: 3px}
+  .search {flex: 1; min-width: 0}
+  .search input {width: 100%; font-size: 16px}
+  .search input::placeholder {font-size: 14px}
+  .filter {min-width: 110px}
+  #library {padding: 23px 0 32px}
+  h2 {font-size: 22px}
+  .card {padding: 14px; gap: 18px}
+  footer {align-items: start; flex-direction: column}
+}
+@media (max-width: 560px) {
+  .card-head {gap: 8px; flex-wrap: wrap}
+  .card-head img {width: 27px; height: 26px}
+  .card-head b {font-size: 15px}
+  .card-period {width: 100%; padding: 0; font-size: 12px}
+  .metrics {position: relative; display: block}
+  .metrics b {font-size: 21px}
+  .spark {position: absolute; bottom: 0; right: 0; margin: 0; max-width: 41%; max-height: 26px}
+  .card {gap: 9px; padding: 13px}
+  .change {font-size: 11px; margin-top: 6px}
+  .grid {gap: 10px}
+  #reader .dialog-bar {gap: 10px; padding: 10px 12px}
+  #standalone span {display: none}
+  #reader h2 {font-size: 14px}
+  #guide {padding: 20px}
+}
+@media (max-width: 440px) {
+  .brand {font-size: 16px}
+  .brand img {width: 26px; height: 26px; margin-right: 6px}
+  nav {gap: 8px; font-size: 13px}
+  nav button svg {display: none}
+  .github {padding-right: 0}
+  h1 {font-size: 33px}
+}
+@media (max-width: 370px) {
+  .brand {font-size: 14px}
+  .grid {grid-template-columns: 1fr}
+  .card-head {flex-wrap: nowrap}
+  .card-period {width: auto}
+  .spark {max-height: 52px}
+  .downloads {gap: 8px; grid-template-columns: 1fr 1fr}
+  .downloads a {font-size: 14px}
+}
+@media (prefers-reduced-motion: reduce) {
+  .card {transition: none}
+}
