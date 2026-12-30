@@ -1,6 +1,6 @@
 [project]
 name = "earnings-digest-studio"
-version = "0.1.0"
+version = "1.0.0"
 description = "Private local earnings digest studio with deep quarterly PDF reports."
 requires-python = ">=3.9"
 dependencies = [
@@ -22,3 +22,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["app*"]
+
+[project.scripts]
+earnings-deck = "app.cli:main"
+
+[tool.setuptools.package-data]
+app = ["templates/*.html", "static/*.css", "static/*.svg", "static/*.js", "data/*.csv", "data/*.js", "data/quarters/*.json.gz"]

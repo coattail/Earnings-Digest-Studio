@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -622,10 +623,19 @@ def main() -> int:
     pending_companies = [company_id for company_id in companies if company_id not in completed_companies]
     pending_companies.sort(key=lambda company_id: (_estimated_audit_window_count(company_id, args.history_window), company_id))
     persist_lock = threading.Lock()
+    last_checkpoint = 0.0
 
     def _quarter_complete(company_id: str, partial_info: dict[str, Any]) -> None:
+        nonlocal last_checkpoint
         with persist_lock:
             results[company_id] = partial_info
+            # Retain every observation in memory. Avoid serializing the full
+            # archive after every fast offline quarter. Completed companies
+            # always flush below, even when the interval has not elapsed.
+            now = time.monotonic()
+            if not require_full_coverage and now - last_checkpoint < 10:
+                return
+            last_checkpoint = now
             _persist_outputs(
                 companies=companies,
                 results=results,

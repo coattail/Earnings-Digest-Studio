@@ -1,0 +1,12 @@
+{
+  "label": "Apple Form 10-K",
+  "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019317000070/a10-k20179302017.htm",
+  "kind": "sec_filing",
+  "role": "sec_filing",
+  "date": "2017-11-03",
+  "status": "fetched",
+  "content_type": "text/html",
+  "title": "Document",
+  "raw_text": "Dividends Per Share\nAmount (in millions)\n2017:\nFourth quarter\n$\n0.63\n$\n3,252\nThird quarter\n0.63\n3,281\nSecond quarter\n0.57\n2,988\nFirst quarter\n0.57\n3,042\nTotal cash dividends declared and paid\n$\n2.40\n$\n12,563\nNumber of Shares (in thousands)\nAverage Repurchase Price Per Share\nAmount (in millions)\n2017:\nFourth quarter\n29,073\n$\n154.78\n$\n4,500\nThird quarter\n30,356\n$\n148.24\n4,500\nSecond quarter\n31,070\n$\n128.74\n4,001\nFirst quarter\n44,333\n$\n112.78\n5,000\nTotal open market common stock repurchases\n134,832\n$\n18,001",
+  "html": "<html><body>\n<table>\n<tr><td>Dividends Per Share</td><td>Amount (in millions)</td></tr>\n<tr><td>2017:</td></tr>\n<tr><td>Fourth quarter</td><td>$</td><td>0.63</td><td>$</td><td>3,252</td></tr>\n<tr><td>Third quarter</td><td>0.63</td><td>3,281</td></tr>\n<tr><td>Second quarter</td><td>0.57</td><td>2,988</td></tr>\n<tr><td>First quarter</td><td>0.57</td><td>3,042</td></tr>\n<tr><td>Total cash dividends declared and paid</td><td>$</td><td>2.40</td><td>$</td><td>12,563</td></tr>\n</table>\n<table>\n<tr><td>Number of Shares (in thousands)</td><td>Average Repurchase Price Per Share</td><td>Amount (in millions)</td></tr>\n<tr><td>2017:</td></tr>\n<tr><td>Fourth quarter</td><td>29,073</td><td>$</td><td>154.78</td><td>$</td><td>4,500</td></tr>\n<tr><td>Third quarter</td><td>30,356</td><td>$</td><td>148.24</td><td>4,500</td></tr>\n<tr><td>Second quarter</td><td>31,070</td><td>$</td><td>128.74</td><td>4,001</td></tr>\n<tr><td>First quarter</td><td>44,333</td><td>$</td><td>112.78</td><td>5,000</td></tr>\n<tr><td>Total open market common stock repurchases</td><td>134,832</td><td>$</td><td>18,001</td></tr>\n</table>\n</body></html>"
+}

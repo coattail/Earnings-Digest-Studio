@@ -71,7 +71,7 @@ DEFAULT_CALL_HINTS = (
     "archive",
     "script",
 )
-DEFAULT_CALL_EXCLUDES = ("presentation", "slides", "deck", "supplement")
+DEFAULT_CALL_EXCLUDES = ("presentation", "slides", "deck", "supplement", "cfocommentary")
 ATTACHMENT_BINARY_SUFFIXES = {
     ".csv",
     ".gif",
@@ -478,6 +478,10 @@ def _attachment_score(
     score = _score_document_tokens(tokens, hints=hints, excludes=excludes)
     suffix = Path(urljoin(wrapper_url, href)).suffix.lower()
     lower_name = Path(href).name.lower()
+    # Historical releases often use e.g. q4fy18pr.htm. The presence of
+    # a press release in the directory is not a signal for a call transcript.
+    if "press release" in hints and re.search(r"q[1-4](?:fy)?(?:\d{2}|\d{4})pr\.html?$", lower_name):
+        score += 45
     if suffix in ATTACHMENT_BINARY_SUFFIXES:
         score -= 220
     if suffix in {".htm", ".html", ".pdf", ".txt"}:
@@ -559,6 +563,7 @@ def _discover_attachment_url(
     *,
     hints: tuple[str, ...],
     excludes: tuple[str, ...],
+    directory_rows: Optional[list[dict[str, str]]] = None,
 ) -> tuple[str, str]:
     def _prefer_attachment_over_wrapper(candidate_url: str, candidate_score: int) -> bool:
         wrapper_name = Path(urlparse(wrapper_url).path).name.lower()
@@ -576,7 +581,7 @@ def _discover_attachment_url(
         excludes=excludes,
     )
     directory_choice = _best_attachment(
-        _directory_attachment_rows(wrapper_url),
+        _directory_attachment_rows(wrapper_url) if directory_rows is None else directory_rows,
         wrapper_url=wrapper_url,
         hints=hints,
         excludes=excludes,
@@ -2347,6 +2352,7 @@ def resolve_official_sources(
             )
         else:
             discovered_urls: set[str] = set()
+            directory_rows = _directory_attachment_rows(wrapper_url)
             for index, profile in enumerate(attachment_profiles, start=1):
                 notify(0.46 + index * 0.1, f"正在定位 {profile['role']} 附件...")
                 hints = tuple(profile["hints"])
@@ -2358,6 +2364,7 @@ def resolve_official_sources(
                     wrapper_url,
                     hints=hints,
                     excludes=excludes,
+                    directory_rows=directory_rows,
                 )
                 if attachment_url == wrapper_url and not attachment_text:
                     continue

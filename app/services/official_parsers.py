@@ -1104,7 +1104,10 @@ def _midpoint(low: Optional[float], high: Optional[float]) -> Optional[float]:
 
 
 def _table_label_pattern(label: str) -> str:
-    return rf"{re.escape(label)}(?:\s*\((?!-?[0-9,])[^)]*\)\s*)*(?:\s+\d{{1,2}}(?![0-9,]))*"
+    return (
+        rf"{re.escape(label)}(?:\s*\((?!-?[0-9,])[^)]*\))*"
+        r"(?:\s*\(\d{1,2}\))*(?:\s+\d{1,2}(?![0-9,]))*"
+    )
 
 
 def _table_pct_pattern() -> str:
@@ -1175,8 +1178,12 @@ def _extract_multi_period_row(flat_text: str, label: str) -> tuple[Optional[floa
             score -= 4
 
         if score > best_score:
-            current_bn = _bn_from_millions(str(values[-1]))
-            prior_bn = _bn_from_millions(str(values[0]))
+            # In quarterly SEC statements the first pair is typically the
+            # quarter and the second pair is cumulative YTD. Only a five-
+            # quarter trend displays its current period in the last column.
+            trend = len(values) == 5
+            current_bn = _bn_from_millions(str(values[-1] if trend else values[0]))
+            prior_bn = _bn_from_millions(str(values[0] if trend else values[1]))
             best = (current_bn, prior_bn, _pct_change(current_bn, prior_bn))
             best_score = score
 
@@ -1830,7 +1837,16 @@ def _extract_company_level_narrative_metric(flat_text: str, label_pattern: str) 
                 continue
             context = _match_excerpt(flat_text, match).lower()
             local_context = _match_excerpt(flat_text, match, before=20, after=84).lower()
+            matched = match.group().lower()
+            if re.search(r"\b(?:expect\w*|guidance|outlook|deferrals?|projected|forecast\w*)\b", matched):
+                continue
+            # A change *of* $X is not a revenue figure. "Grew to $X" is.
+            if re.search(r"\b(?:increased?|decreased?|grew|rose|fell|declined?)(?: by)?\s*\$?[\d,]", matched):
+                continue
             score = 0
+            before_label = flat_text[max(0, match.start("label") - 30):match.start("label")].rstrip()
+            if not before_label or before_label[-1] in ".;:!?•":
+                score += 18
             if "quarter" in context or "period" in context:
                 score += 3
             if any(token in context for token in ("total revenue", "net revenue", "net operating revenue", "total sales")):
@@ -1978,6 +1994,9 @@ def _scaled_cash_flow_bn(token: Optional[str], scale_to_bn: Optional[float]) -> 
     return float(value) / 1000 if abs(float(value)) >= 500 else float(value)
 
 
+_CASH_AMOUNT = r"\$?\s*(\(?[-−]?\$?[0-9,]+(?:\.[0-9]+)?\)?)"
+
+
 def _extract_cash_flow_reconciliation_metrics(text: str) -> dict[str, Optional[float]]:
     raw_text = _clean_text(str(text or ""))
     if not raw_text:
@@ -1990,11 +2009,11 @@ def _extract_cash_flow_reconciliation_metrics(text: str) -> dict[str, Optional[f
     for anchor in re.finditer(anchor_pattern, raw_text, flags=re.IGNORECASE):
         block = raw_text[anchor.start() : min(len(raw_text), anchor.start() + 1800)]
         scale_to_bn = _unit_scale_to_bn_from_text(block)
-        operating_match = _search(r"Net cash provided by(?:\s+\(used in\))?\s+operating activities\s*\$?\s*\(?([0-9,]+(?:\.[0-9]+)?)\)?", block)
-        free_cash_flow_match = _search(r"Free cash flow\s*\$?\s*\(?([0-9,]+(?:\.[0-9]+)?)\)?", block)
+        operating_match = _search(r"Net cash provided by(?:\s+\(used in\))?\s+operating activities\s*" + _CASH_AMOUNT, block)
+        free_cash_flow_match = _search(r"Free cash flow\s*" + _CASH_AMOUNT, block)
         capex_match = _search(
             r"(?:Less:\s*)?(?:purchases of property and equipment|purchases of property, plant and equipment(?: and intangible assets)?|capital expenditures)"
-            r"\s*\$?\s*\(?([0-9,]+(?:\.[0-9]+)?)\)?",
+            r"\s*" + _CASH_AMOUNT,
             block,
         )
         operating_cash_flow_bn = _scaled_cash_flow_bn(operating_match.group(1) if operating_match else None, scale_to_bn)
@@ -2013,6 +2032,24 @@ def _extract_cash_flow_reconciliation_metrics(text: str) -> dict[str, Optional[f
     }
 
 
+def _extract_cash_flow_summary_triplet_metric(
+    text: str,
+    label_patterns: list[str],
+) -> Optional[float]:
+    flat_text = _clean_text(str(text or ""))
+    if not flat_text:
+        return None
+    header_pattern = r"(?:19|20)\d{2}\s+[1-4]Q(?:19|20)?\d{2}\s+(?:19|20)\d{2}"
+    for label_pattern in label_patterns:
+        pattern = rf"{header_pattern}.{{0,1800}}?(?:{label_pattern})\s+" + r"\s+".join([_CASH_AMOUNT] * 3)
+        match = _search(pattern, flat_text)
+        if not match:
+            continue
+        scale_to_bn = _unit_scale_to_bn_from_text(flat_text)
+        return _scaled_cash_flow_bn(match.group(2), scale_to_bn)
+    return None
+
+
 def _extract_cash_flow_metrics_from_materials(materials: list[dict[str, Any]]) -> dict[str, Optional[float]]:
     operating_cash_flow_labels = [
         "Net cash from operations",
@@ -2020,6 +2057,7 @@ def _extract_cash_flow_metrics_from_materials(materials: list[dict[str, Any]]) -
         "Net cash provided by (used in) operating activities",
         "Cash provided by operating activities",
         "Cash provided by operations",
+        "Cash flows from operating activities",
     ]
     free_cash_flow_labels = [
         "Free cash flow",
@@ -2032,6 +2070,8 @@ def _extract_cash_flow_metrics_from_materials(materials: list[dict[str, Any]]) -
         "Payments for acquisition of property, plant and equipment",
         "Payments for acquisition of property and equipment",
         "Capital expenditures",
+        "Purchase of PP&E",
+        "Purchases of PP&E",
     ]
 
     def extract_table_metric(material: dict[str, Any], labels: list[str]) -> Optional[float]:
@@ -2062,18 +2102,26 @@ def _extract_cash_flow_metrics_from_materials(materials: list[dict[str, Any]]) -
                 if capital_expenditures_bn is None:
                     capital_expenditures_bn = reconciliation_metrics.get("capital_expenditures_bn")
                 if operating_cash_flow_bn is None:
+                    operating_cash_flow_bn = _extract_cash_flow_summary_triplet_metric(
+                        flat_text,
+                        [r"Cash flows from operating activities"],
+                    )
+                if operating_cash_flow_bn is None:
                     operating_cash_flow_bn = extract_table_metric(material, operating_cash_flow_labels)
                 if free_cash_flow_bn is None:
                     free_cash_flow_bn = extract_table_metric(material, free_cash_flow_labels)
                 if capital_expenditures_bn is None:
+                    capital_expenditures_bn = _extract_cash_flow_summary_triplet_metric(
+                        flat_text,
+                        [r"Purchase of PP&E", r"Purchases of PP&E"],
+                    )
+                if capital_expenditures_bn is None:
                     capital_expenditures_bn = extract_table_metric(material, capital_expenditures_labels)
-                    if capital_expenditures_bn is not None:
-                        capital_expenditures_bn = round(abs(float(capital_expenditures_bn)), 3)
             if operating_cash_flow_bn is None:
                 operating_cash_flow_bn = _extract_cash_flow_narrative_metric(
                     flat_text,
                     [
-                        r"(?:operating cash flow|cash flow from operations|net cash provided by(?:\s+\(used in\))?\s+operating activities|cash generated by operating activities)",
+                        r"(?:operating cash flow|cash flow from operations|cash flows from operating activities|net cash provided by(?:\s+\(used in\))?\s+operating activities|cash generated by operating activities)",
                     ],
                 )
             if free_cash_flow_bn is None:
@@ -2082,11 +2130,13 @@ def _extract_cash_flow_metrics_from_materials(materials: list[dict[str, Any]]) -
                 capital_expenditures_bn = _extract_cash_flow_narrative_metric(
                     flat_text,
                     [
-                        r"(?:capital expenditures|purchases of property and equipment|purchases of property, plant and equipment(?: and intangible assets)?|payments for acquisition of property, plant and equipment|payments for acquisition of property and equipment)",
+                        r"(?:capital expenditures|purchase of pp&e|purchases of pp&e|purchases of property and equipment|purchases of property, plant and equipment(?: and intangible assets)?|payments for acquisition of property, plant and equipment|payments for acquisition of property and equipment)",
                     ],
                 )
+            if capital_expenditures_bn is not None:
+                capital_expenditures_bn = round(abs(float(capital_expenditures_bn)), 3)
             if free_cash_flow_bn is None and operating_cash_flow_bn is not None and capital_expenditures_bn is not None:
-                free_cash_flow_bn = round(max(float(operating_cash_flow_bn) - float(capital_expenditures_bn), 0.0), 3)
+                free_cash_flow_bn = round(float(operating_cash_flow_bn) - capital_expenditures_bn, 3)
             if operating_cash_flow_bn is not None and free_cash_flow_bn is not None:
                 break
         return {
@@ -2164,7 +2214,10 @@ def _extract_metric_from_patterns_with_context(
 
 def _extract_cash_flow_narrative_metric(flat_text: str, label_patterns: list[str]) -> Optional[float]:
     qualifier_pattern = r"(?:over|more than|nearly|approximately|approx\.?|about|around|almost|roughly|just over|at least)"
-    amount_pattern = rf"(?:{qualifier_pattern}\s+)?\$?(?P<amount>[0-9,]+(?:\.[0-9]+)?)\s*(?P<unit>trillion|billion|million|thousand|tn|bn|mn|k)"
+    amount_pattern = (
+        rf"(?:{qualifier_pattern}\s+)?(?P<amount>\(?[-−]?\$?[-−]?[0-9,]+(?:\.[0-9]+)?\)?)"
+        r"\s*(?P<unit>trillion|billion|million|thousand|tn|bn|mn|k)\)?"
+    )
     patterns: list[str] = []
     for label_pattern in label_patterns:
         patterns.extend(
@@ -4699,13 +4752,13 @@ def _extract_company_segments(
     for material_index, material in enumerate(ordered_materials):
         if not _segment_material_supports_quarter_snapshot(material, target_calendar_quarter):
             continue
-        html_candidate = _extract_profiled_segments_from_html_tables(
+        html_rows = _extract_profiled_segments_from_html_tables(
             company_id,
             material,
             revenue_bn,
             target_calendar_quarter,
         )
-        html_candidate = _prepare_segment_candidate(company_id, html_candidate, revenue_bn)
+        html_candidate = _prepare_segment_candidate(company_id, html_rows, revenue_bn)
         html_score = _score_segment_candidate(
             company_id,
             html_candidate,
@@ -4716,7 +4769,10 @@ def _extract_company_segments(
         if html_candidate:
             candidate_records.append(
                 {
-                    "segments": list(html_candidate),
+                    # The standalone table may have been pruned to avoid
+                    # duplicating rollups. Retain its rows for cross-source
+                    # matching against the release before pruning that merge.
+                    "segments": list(html_rows),
                     "score": html_score,
                     "source_kind": "profiled_html",
                     "material_kind": str(material.get("kind") or ""),
@@ -4786,6 +4842,7 @@ def _extract_company_segments(
             best_candidate = candidate
             best_score = candidate_score
     merged_candidate = _merge_segment_candidates(company_id, candidate_records, revenue_bn)
+    merged_candidate = _prepare_segment_candidate(company_id, merged_candidate, revenue_bn)
     merged_score = _score_segment_candidate(
         company_id,
         merged_candidate,
@@ -10436,6 +10493,10 @@ def parse_official_materials(
         generic = {}
     merged = _merge_parsed_payload(parsed, generic)
     merged = _promote_generic_guidance(merged, materials)
+    if company["id"] in {"visa", "micron"} and parsed.get("current_segments"):
+        # Keep the disclosure order after the generic merge re-sorts the values.
+        order = {item["name"]: i for i, item in enumerate(parsed["current_segments"])}
+        merged["current_segments"].sort(key=lambda item: order.get(item["name"], len(order)))
     merged["current_segments"] = _tag_regional_segments(list(merged.get("current_segments") or []))
     if not merged.get("current_geographies"):
         regional_segments = [

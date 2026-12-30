@@ -19,3 +19,9 @@ data/exports/*
 !data/exports/.gitkeep
 
 tmp/
+
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.env

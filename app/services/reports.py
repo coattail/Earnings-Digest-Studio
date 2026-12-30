@@ -48,6 +48,7 @@ from .local_data import (
     get_supported_quarters,
     list_companies,
 )
+from .seed_data import LATEST_REPORTED_NATURAL_QUARTER_BY_COMPANY
 from .narrative_writer import (
     build_call_panel as _writer_build_call_panel,
     build_expectation_panel as _writer_build_expectation_panel,
@@ -624,7 +625,7 @@ def _normalize_guidance_commentary(text: Optional[str], *, limit: int = 120) -> 
             compact = _excerpt_text(best_chunk, max(limit, 180))
         else:
             compact = _excerpt_text(cleaned, limit)
-    if compact and compact[-1] not in "。！？!?":
+    if compact and compact[-1] not in "。！？!?.":
         compact += "。"
     return compact
 
@@ -1459,14 +1460,18 @@ def _historical_official_cache_is_temporally_aligned(
     if not (-30 <= delta_days <= 220):
         return False
 
-    if not _cache_metric_matches_history(
+    # Special-item adjusted income is not comparable with the GAAP
+    # historical series. Keep the source-date and structure checks and
+    # validate the revenue separately in _historical_revenue_candidate.
+    adjusted = cached_payload.get("profit_basis") == "adjusted_special_items"
+    if not adjusted and not _cache_metric_matches_history(
         latest_kpis.get("revenue_bn"),
         entry.get("revenue_bn"),
         max_relative_delta=0.3,
         min_abs_delta=0.75,
     ):
         return False
-    if not _cache_metric_matches_history(
+    if not adjusted and not _cache_metric_matches_history(
         latest_kpis.get("net_income_bn"),
         entry.get("net_income_bn"),
         max_relative_delta=0.45,
@@ -3363,14 +3368,19 @@ def _resolve_quarter_guidance_snapshot(
             require_guidance=False,
         )
         parsed_guidance = dict((parsed or {}).get("guidance") or {})
-        if _guidance_revenue_signal_rank(parsed_guidance) < 2 and not _guidance_snapshot_has_official_context(parsed_guidance):
-            parsed = _load_or_parse_historical_official_quarter_payload(
+        if _guidance_revenue_signal_rank(parsed_guidance) < 2 and not (
+            _guidance_snapshot_has_official_context(parsed_guidance)
+            and (len(str(parsed_guidance.get("commentary") or "")) >= 100 or parsed_guidance.get("source_role"))
+        ):
+            retry = _load_or_parse_historical_official_quarter_payload(
                 company,
                 quarter,
                 entry=history_entry,
                 require_guidance=True,
             )
-            parsed_guidance = dict((parsed or {}).get("guidance") or {})
+            retry_guidance = dict((retry or {}).get("guidance") or {})
+            if _guidance_signal_score(retry_guidance) > _guidance_signal_score(parsed_guidance):
+                parsed_guidance = retry_guidance
         if (
             _guidance_revenue_signal_rank(parsed_guidance) > _guidance_revenue_signal_rank(guidance)
             or (
@@ -4061,6 +4071,12 @@ def _transcript_chunks(text: str) -> list[str]:
     ]
     if len(chunks) >= 3:
         return chunks
+    if len(chunks) == 1 and len(chunks[0]) > 350:
+        # Transcript downloads often flatten the whole call to one line.
+        # Separate the operator's introduction from the actual remarks.
+        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])|(?<=[。！？])", chunks[0])
+        if len(sentences) >= 3:
+            return sentences
     lines = [re.sub(r"\s+", " ", line).strip() for line in normalized.splitlines() if re.sub(r"\s+", " ", line).strip()]
     merged: list[str] = []
     bucket: list[str] = []
@@ -5296,7 +5312,7 @@ def _sanitize_fixture_payload(
     else:
         if free_cash_flow_bn is None and operating_cash_flow_bn is not None and capital_expenditures_bn is not None:
             latest_kpis["free_cash_flow_bn"] = round(
-                max(float(operating_cash_flow_bn) - abs(float(capital_expenditures_bn)), 0.0),
+                float(operating_cash_flow_bn) - abs(float(capital_expenditures_bn)),
                 3,
             )
         if capital_expenditures_bn is None and operating_cash_flow_bn is not None and free_cash_flow_bn is not None:
@@ -5415,7 +5431,25 @@ def _refresh_fixture_growth_metrics_from_history(
         if value is not None:
             latest_kpis[key] = float(value)
     refreshed_fixture["latest_kpis"] = latest_kpis
+    if len(history) >= 5:
+        refreshed_fixture["current_segments"] = _with_segment_growth(
+            list(fixture.get("current_segments") or []), history[-5]
+        )
     return refreshed_fixture
+
+
+def _with_segment_growth(segments: list, prior: dict) -> list:
+    previous = {item["name"]: item.get("value_bn") for item in prior.get("segments") or [] if item.get("name")}
+    if not previous or set(previous) != {item.get("name") for item in segments}:
+        return segments
+    result = []
+    for item in segments:
+        updated = dict(item)
+        base = previous.get(item["name"])
+        if base is not None and base > 0 and item.get("value_bn") is not None and not item.get("scope"):
+            updated["yoy_pct"] = (float(item["value_bn"]) / float(base) - 1) * 100
+        result.append(updated)
+    return result
 
 
 def _guidance_matches_single_diversified_segment(
@@ -5602,6 +5636,10 @@ def _report_payload_has_financial_inconsistency(payload: dict[str, Any]) -> bool
     if current_segments and history_revenue not in (None, 0) and not _quarterly_structure_looks_reasonable(current_segments, history_revenue):
         return True
     if _history_has_contiguous_quarters(history):
+        if len(history) >= 5:
+            for item, expected in zip(current_segments, _with_segment_growth(current_segments, history[-5])):
+                if _growth_metric_mismatch(item.get("yoy_pct"), expected.get("yoy_pct")):
+                    return True
         expected_latest = _recompute_history_derivatives(history)[-1]
         for metric_key in ("revenue_qoq_pct", "revenue_yoy_pct", "net_income_qoq_pct", "net_income_yoy_pct"):
             if _growth_metric_mismatch(latest_kpis.get(metric_key), expected_latest.get(metric_key)):
@@ -6915,7 +6953,16 @@ def _build_expectation_reset_snapshot(
             for item in history
             if str(item.get("calendar_quarter") or item.get("quarter_label") or "") <= str(previous_quarter or "")
         ]
-        previous_display_guidance = _resolve_guidance_payload(previous_guidance, previous_history) if previous_history else dict(previous_guidance)
+        # A qualitative official outlook is not a numeric target. Keep an
+        # explicitly labelled baseline only when four quarters are available.
+        previous_display_guidance = dict(previous_guidance)
+        if (
+            not previous_guidance
+            and len(previous_history) >= 4
+            and _history_has_contiguous_quarters(previous_history[-4:])
+            and all(item.get("revenue_bn") is not None for item in previous_history[-4:])
+        ):
+            previous_display_guidance = _resolve_guidance_payload({}, previous_history)
         previous_guidance_mid = _midpoint_bn(
             previous_display_guidance.get("revenue_bn"),
             previous_display_guidance.get("revenue_low_bn"),
@@ -6962,7 +7009,8 @@ def _build_expectation_reset_snapshot(
             bullets.append(cleaned)
 
     beat_vs_prior_pct = None
-    if previous_guidance_mid not in (None, 0) and current_actual is not None:
+    if (previous_guidance_mid not in (None, 0) and current_actual is not None
+            and not previous_display_guidance.get("revenue_derived_from_baseline")):
         beat_vs_prior_pct = (float(current_actual) / float(previous_guidance_mid) - 1) * 100
     reset_vs_actual_pct = None
     if current_actual not in (None, 0) and current_guidance is not None:
@@ -7222,18 +7270,18 @@ def _build_scoreboard(
         profitability_card = {
             "title": "自由现金流",
             "value": format_money_bn(latest["free_cash_flow_bn"], money_symbol),
-            "subvalue": f"FCF margin {format_pct(latest['free_cash_flow_bn'] / latest['revenue_bn'] * 100)}",
+            "subvalue": f"FCF margin {format_pct(_safe_ratio(latest['free_cash_flow_bn'], latest.get('revenue_bn')))}",
         }
     structure_card = {
         "title": segment_copy["top_label"],
         "value": top_segment["name"] if top_segment else company["currency_code"],
-        "subvalue": format_pct(top_segment["value_bn"] / latest["revenue_bn"] * 100) if top_segment else "金额按报告币种展示",
+        "subvalue": format_pct(_safe_ratio(top_segment["value_bn"], latest.get("revenue_bn"))) if top_segment else "金额按报告币种展示",
     }
     if top_segment and structure_dimension == "geography":
         structure_card = {
             "title": "头部地区",
             "value": top_segment["name"],
-            "subvalue": format_pct(top_segment["value_bn"] / latest["revenue_bn"] * 100),
+            "subvalue": format_pct(_safe_ratio(top_segment["value_bn"], latest.get("revenue_bn"))),
         }
     if not top_segment:
         structure_card = {
@@ -8588,6 +8636,10 @@ def company_cards() -> list[dict[str, Any]]:
     cards = []
     for company in list_companies():
         raw_supported_quarters = get_supported_quarters(str(company["id"]), 12, fetch_missing=False) or list(company["supported_quarters"])
+        latest_registry_quarter = LATEST_REPORTED_NATURAL_QUARTER_BY_COMPANY.get(str(company["id"]))
+        if latest_registry_quarter and latest_registry_quarter not in raw_supported_quarters:
+            raw_supported_quarters.append(latest_registry_quarter)
+        raw_supported_quarters = sorted(list(dict.fromkeys(raw_supported_quarters)), key=_quarter_parts)
         supported_quarters, _ready_map_applied = _filter_supported_quarters_by_full_coverage(
             str(company["id"]),
             list(raw_supported_quarters),
@@ -8621,8 +8673,21 @@ def company_cards() -> list[dict[str, Any]]:
 
 
 def company_quarters(company_id: str, history_window: int = 12) -> dict[str, Any]:
-    all_periods = get_company_periods(company_id, fetch_missing=True)
-    supported_quarters = get_supported_quarters(company_id, history_window, fetch_missing=True)
+    company = get_company(company_id)
+    try:
+        all_periods = get_company_periods(company_id, fetch_missing=True)
+        supported_quarters = get_supported_quarters(company_id, history_window, fetch_missing=True)
+    except RuntimeError:
+        all_periods = list(company.get("supported_quarters") or [])
+        supported_quarters = list(all_periods)
+    latest_registry_quarter = LATEST_REPORTED_NATURAL_QUARTER_BY_COMPANY.get(company_id)
+    if latest_registry_quarter:
+        if latest_registry_quarter not in all_periods:
+            all_periods.append(latest_registry_quarter)
+        if latest_registry_quarter not in supported_quarters:
+            supported_quarters.append(latest_registry_quarter)
+    all_periods = sorted(list(dict.fromkeys(all_periods)), key=_quarter_parts)
+    supported_quarters = sorted(list(dict.fromkeys(supported_quarters)), key=_quarter_parts)
     supported_quarters, ready_map_applied = _filter_supported_quarters_by_full_coverage(
         company_id,
         supported_quarters,

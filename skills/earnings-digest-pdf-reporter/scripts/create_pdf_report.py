@@ -116,6 +116,8 @@ def main() -> int:
     parser.add_argument("--manual-transcript-upload-id", default=None, help="Optional upload id for a manual transcript.")
     parser.add_argument("--force-refresh", action="store_true", help="Force refresh official materials.")
     parser.add_argument("--project-root", default="", help="Optional explicit path to the earnings-digest-studio repo root.")
+    parser.add_argument("--csv", help="Quarterly data in original currency units.")
+    parser.add_argument("--classic", action="store_true", help="Use the legacy IR and transcript pipeline.")
     args = parser.parse_args()
 
     project_root = Path(args.project_root).expanduser().resolve() if args.project_root else _detect_project_root()
@@ -135,11 +137,26 @@ def main() -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
         return 1
 
+    python = project_root / ".venv" / "bin" / "python"
+    if python.is_file() and Path(sys.prefix).resolve() != python.parents[1].resolve():
+        os.execv(str(python), [str(python), str(Path(__file__).resolve()), *sys.argv[1:]])
     _bootstrap_project_imports(project_root)
+    if not args.classic and not args.manual_transcript_upload_id:
+        try:
+            from app.cli import run
+            result = run(args.company, args.quarter, args.history_window, args.force_refresh, args.csv)
+        except Exception as exc:
+            error = _error_payload(str(exc), [_diagnostic("deck_failed", "generate", "error", str(exc))])
+            print(json.dumps(error, ensure_ascii=False, indent=2), file=sys.stderr)
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    if args.csv:
+        parser.error("--csv cannot be combined with --classic or a transcript")
 
     try:
         from app.db import init_db
-        from app.main import _ensure_report_pdf, _resolve_skill_inputs, _skill_error_detail, _skill_payload_diagnostics
+        from app.main import _ensure_report_files, _resolve_skill_inputs, _skill_error_detail, _skill_payload_diagnostics
         from app.services.reports import create_report, get_report
     except Exception as exc:
         payload = _error_payload(
@@ -188,7 +205,7 @@ def main() -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
         return 1
 
-    pdf_download_url, pdf_error = _ensure_report_pdf(record)
+    html_download_url, pdf_download_url, html_path, pdf_error = _ensure_report_files(record)
     refreshed = get_report(str(record["id"]))
     diagnostics = _skill_payload_diagnostics(dict(refreshed.get("payload") or {}), pdf_error)
     payload = {
@@ -201,11 +218,13 @@ def main() -> int:
         "preview_url": f"/reports/{refreshed['id']}/preview",
         "pdf_path": str(refreshed.get("pdf_path") or "") or None,
         "pdf_download_url": pdf_download_url,
+        "html_path": html_path,
+        "html_download_url": html_download_url,
         "pdf_error": pdf_error,
         "diagnostics": diagnostics,
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return 0
+    return int(bool(pdf_error))
 
 
 if __name__ == "__main__":

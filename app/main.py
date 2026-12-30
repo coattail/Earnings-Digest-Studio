@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -12,6 +12,7 @@ from fastapi.templating import Jinja2Templates
 
 from .config import APP_TITLE, DEFAULT_HISTORY_WINDOW, EXPORT_DIR, STATIC_DIR, TEMPLATES_DIR
 from .db import init_db
+from .deck_api import router as deck_router
 from .schemas import (
     ReportCreateRequest,
     ReportJobResponse,
@@ -40,6 +41,7 @@ from .utils import slugify
 
 
 app = FastAPI(title=APP_TITLE)
+app.include_router(deck_router)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
@@ -53,6 +55,7 @@ def _asset_version() -> str:
     candidates = [
         STATIC_DIR / "app.css",
         STATIC_DIR / "app.js",
+        STATIC_DIR / "studio.css",
         TEMPLATES_DIR / "home.html",
     ]
     latest = max(int(path.stat().st_mtime) for path in candidates)
@@ -439,7 +442,6 @@ def home(request: Request) -> HTMLResponse:
         {
             "request": request,
             "app_title": APP_TITLE,
-            "companies": company_cards(),
             "default_history_window": DEFAULT_HISTORY_WINDOW,
             "asset_version": _asset_version(),
         },

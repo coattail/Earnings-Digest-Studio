@@ -28,6 +28,7 @@ from app.db import init_db
 from app.main import app, _ensure_report_files
 from app.services.charts import (
     _growth_stack_plan,
+    _compact_category_label,
     render_capital_allocation_svg,
     render_growth_overview_svg,
     render_income_statement_svg,
@@ -351,19 +352,24 @@ def _stub_companyfacts_with_annual_delta_fallback() -> dict[str, object]:
     }
 
 
-class EarningsDigestStudioTestCase(unittest.TestCase):
+class IsolatedCase(unittest.TestCase):
+    """Redirect imported runtime paths without moving a user's data directory."""
     def setUp(self) -> None:
         self._backup_root = Path(tempfile.mkdtemp(prefix="earnings-digest-tests-"))
-        self._data_backup_path = self._backup_root / "data-backup"
-        self.addCleanup(self._restore_data_dir)
-        self._previous_source_fetch = os.environ.get("EARNINGS_DIGEST_DISABLE_SOURCE_FETCH")
-        os.environ["EARNINGS_DIGEST_DISABLE_SOURCE_FETCH"] = "1"
-        self.addCleanup(self._restore_source_fetch_env)
-        self._previous_full_coverage = os.environ.get("EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE")
-        os.environ["EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE"] = "0"
-        self.addCleanup(self._restore_full_coverage_env)
-        if DATA_DIR.exists():
-            shutil.move(str(DATA_DIR), str(self._data_backup_path))
+        self.addCleanup(shutil.rmtree, self._backup_root, ignore_errors=True)
+        env = patch.dict(os.environ, {"EARNINGS_DIGEST_DISABLE_SOURCE_FETCH": "1",
+                                      "EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE": "0"})
+        env.start()
+        self.addCleanup(env.stop)
+        original = DATA_DIR
+        for module_name, module in list(sys.modules.items()):
+            if module_name != __name__ and not module_name.startswith(("app.", "scripts.")):
+                continue
+            for key, value in list(vars(module).items()):
+                if isinstance(value, Path) and value.is_relative_to(original):
+                    override = patch.object(module, key, self._backup_root / "data" / value.relative_to(original))
+                    override.start()
+                    self.addCleanup(override.stop)
         reports_service.REPORT_JOB_STATES.clear()
         reports_service.REPORT_JOB_FUTURES.clear()
         init_db()
@@ -374,55 +380,18 @@ class EarningsDigestStudioTestCase(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return str(path)
 
-    def _load_backup_official_material(self, company_id: str, calendar_quarter: str, filename: str) -> dict[str, object]:
-        bundled_path = Path(__file__).resolve().parents[1] / "app" / "data" / "cache" / "official-materials" / company_id / calendar_quarter / filename
-        path = self._data_backup_path / "cache" / "official-materials" / company_id / calendar_quarter / filename
-        if not path.exists():
-            path = DATA_DIR / "cache" / "official-materials" / company_id / calendar_quarter / filename
-        if not path.exists():
-            path = bundled_path
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        original_data_dir = DATA_DIR.resolve()
-        backup_data_dir = self._data_backup_path.resolve()
-        bundled_data_dir = (Path(__file__).resolve().parents[1] / "app" / "data").resolve()
-        loaded_from_bundled = path.resolve() == bundled_path.resolve()
-        for key in ("text_path", "raw_path"):
-            value = payload.get(key)
-            if not value:
-                continue
-            source_path = Path(str(value))
-            try:
-                relative = source_path.resolve().relative_to(original_data_dir)
-            except ValueError:
-                try:
-                    bundled_relative = source_path.resolve().relative_to(bundled_data_dir)
-                except ValueError:
-                    bundled_relative = None
-                if loaded_from_bundled and bundled_relative is not None:
-                    payload[key] = str(bundled_data_dir / bundled_relative)
-                continue
-            payload[key] = str((bundled_data_dir if loaded_from_bundled else backup_data_dir) / relative)
-        return payload
+    def _apple_materials(self):
+        materials = []
+        for kind in ("official_release", "call_summary", "sec_filing"):
+            fixture = Path(__file__).parent / "fixtures" / "apple" / (kind + ".json")
+            material = json.loads(fixture.read_text(encoding="utf-8"))
+            material["text_path"] = self._write_temp_text(kind + ".txt", material["raw_text"])
+            material["raw_path"] = self._write_temp_text(kind + ".html", material.pop("html"))
+            materials.append(material)
+        return materials
 
-    def _restore_data_dir(self) -> None:
-        if DATA_DIR.exists():
-            shutil.rmtree(DATA_DIR, ignore_errors=True)
-        if self._data_backup_path.exists():
-            shutil.move(str(self._data_backup_path), str(DATA_DIR))
-        shutil.rmtree(self._backup_root, ignore_errors=True)
 
-    def _restore_source_fetch_env(self) -> None:
-        if self._previous_source_fetch is None:
-            os.environ.pop("EARNINGS_DIGEST_DISABLE_SOURCE_FETCH", None)
-            return
-        os.environ["EARNINGS_DIGEST_DISABLE_SOURCE_FETCH"] = self._previous_source_fetch
-
-    def _restore_full_coverage_env(self) -> None:
-        if self._previous_full_coverage is None:
-            os.environ.pop("EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE", None)
-            return
-        os.environ["EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE"] = self._previous_full_coverage
-
+class EarningsDigestStudioTestCase(IsolatedCase):
     def test_calendar_quarter_mapping_uses_majority_months(self) -> None:
         self.assertEqual(resolve_calendar_quarter_from_months(["2025-11", "2025-12", "2026-01"]), "2025Q4")
 
@@ -481,6 +450,156 @@ class EarningsDigestStudioTestCase(unittest.TestCase):
         self.assertIn("page-02.png", html)
         self.assertIn("@page", html)
         self.assertIn("13.333in 7.5in", html)
+
+    def test_samsung_supports_latest_quarter_in_sparse_12_quarter_window(self) -> None:
+        supported = get_supported_quarters("samsung", 12, fetch_missing=False)
+        self.assertIn("2026Q1", supported)
+
+    @patch.dict(os.environ, {"EARNINGS_DIGEST_DISABLE_SOURCE_FETCH": "0"})
+    @patch("app.services.local_data.httpx.Client")
+    def test_local_period_inventory_requires_no_network(self, client: object) -> None:
+        self.assertIn("2025Q4", get_supported_quarters("apple", 12, fetch_missing=False))
+        client.assert_not_called()
+
+    @patch("app.services.local_data.httpx.Client")
+    def test_legacy_remote_series_validates_quarterly_table_and_market_route(self, client: object) -> None:
+        cases = [
+            (get_company("samsung"), "KRX:005930", "quote/krx/005930", "KRW"),
+            (get_company("berkshire"), "BRK.B", "stocks/brk.b", "USD"),
+            ({"id": "tencent", "ticker": "0700.HK", "market": "HKEX"}, "HKG:0700", "quote/hkg/0700", "CNY"),
+        ]
+        get = client.return_value.__enter__.return_value.get
+        for company, symbol, path, currency in cases:
+            with self.subTest(symbol=symbol):
+                get.return_value.text = f"""
+                    <title>Example ({symbol}) Financials Overview</title>
+                    <p>Financials in millions {currency}</p>
+                    <table>
+                    <tr><th>Fiscal Quarter</th><th>Q1 2025</th></tr>
+                    <tr><td>Period Ending</td><td>Mar 31, 2025</td></tr>
+                    <tr><td id="revenue">Revenue</td><td>3,100</td></tr>
+                    <tr><td id="netinccmn">Net Income</td><td>-123</td></tr>
+                    </table>"""
+                result = local_data_service._fetch_remote_company_series(company)
+                get.assert_called_with(f"https://stockanalysis.com/{path}/financials/?p=quarterly")
+                self.assertEqual(result["periods"], ["2025Q1"])
+                self.assertEqual(result["series"]["currency_code"], currency)
+                self.assertEqual(result["series"]["revenue"]["2025Q1"], 3_100_000_000)
+                self.assertEqual(result["series"]["earnings"]["2025Q1"], -123_000_000)
+                self.assertEqual(result["series"]["periodMeta"]["2025Q1"]["date_key"], "2025-03-31")
+        with self.assertRaises(RuntimeError):
+            local_data_service._fetch_remote_company_series(get_company("samsung"))
+
+    def test_company_registry_fallback_quarters_reflect_latest_reported_natural_quarters(self) -> None:
+        expected_latest_quarters = {
+            "amazon": "2026Q1",
+            "asml": "2026Q1",
+            "avgo": "2026Q1",
+            "costco": "2026Q1",
+            "ibm": "2026Q1",
+            "jnj": "2026Q1",
+            "jpm": "2026Q1",
+            "meta": "2026Q1",
+            "microsoft": "2026Q1",
+            "micron": "2026Q1",
+            "oracle": "2026Q1",
+            "samsung": "2026Q1",
+            "starbucks": "2026Q1",
+            "tsla": "2026Q1",
+            "tsmc": "2026Q1",
+            "visa": "2026Q1",
+        }
+
+        for company_id, latest_quarter in expected_latest_quarters.items():
+            with self.subTest(company_id=company_id):
+                self.assertEqual(get_company(company_id)["supported_quarters"][-1], latest_quarter)
+
+    @patch("app.services.local_data.get_company_series")
+    def test_get_supported_quarters_respects_registry_latest_natural_quarter_cap(
+        self,
+        mock_get_company_series: object,
+    ) -> None:
+        periods = [
+            "2023Q4",
+            "2024Q1",
+            "2024Q2",
+            "2024Q3",
+            "2024Q4",
+            "2025Q1",
+            "2025Q2",
+            "2025Q3",
+            "2025Q4",
+            "2026Q1",
+        ]
+        mock_get_company_series.return_value = (
+            periods,
+            {
+                "revenue": {period: 100 + index for index, period in enumerate(periods)},
+                "earnings": {period: 10 + index for index, period in enumerate(periods)},
+            },
+        )
+
+        supported = get_supported_quarters("nvidia", 4, fetch_missing=True)
+
+        self.assertIn("2025Q4", supported)
+        self.assertNotIn("2026Q1", supported)
+
+    @patch("app.services.local_data._fetch_remote_company_series", side_effect=RuntimeError("blocked"))
+    def test_get_company_series_uses_cached_remote_series_when_refresh_fails(self, _mock_fetch: object) -> None:
+        cache_path = DATA_DIR / "cache" / "samsung-quarterly-series.json"
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        periods = ["2021Q4", "2022Q4", "2023Q4", "2024Q4", "2025Q4"]
+        cache_path.write_text(
+            json.dumps(
+                {
+                    "periods": periods,
+                    "series": {
+                        "revenue": {period: 300_000_000_000_000 for period in periods},
+                        "earnings": {period: 40_000_000_000_000 for period in periods},
+                        "grossMargin": {period: 39.4 for period in periods},
+                        "revenueGrowth": {},
+                        "roe": {},
+                        "periodMeta": {period: {"date_key": f"{period[:4]}-12-31"} for period in periods},
+                        "currency_code": "KRW",
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        payload = company_quarters("samsung", 12)
+
+        self.assertIn("2025Q4", payload["supported_quarters"])
+
+    @patch("app.services.local_data._fetch_remote_company_series", side_effect=RuntimeError("blocked"))
+    def test_company_quarters_falls_back_to_registry_when_remote_series_unavailable(self, _mock_fetch: object) -> None:
+        payload = company_quarters("samsung", 12)
+
+        self.assertIn("2025Q4", payload["supported_quarters"])
+
+    @patch("app.services.reports.get_supported_quarters", return_value=["2025Q2", "2025Q3", "2025Q4"])
+    @patch("app.services.reports.get_company_periods", return_value=["2025Q2", "2025Q3", "2025Q4"])
+    def test_company_quarters_appends_registry_latest_when_source_series_lags(
+        self,
+        _mock_periods: object,
+        _mock_supported: object,
+    ) -> None:
+        payload = company_quarters("meta", 12)
+
+        self.assertEqual(payload["supported_quarters"][-1], "2026Q1")
+        self.assertEqual(payload["all_quarters"][-1], "2026Q1")
+
+    @patch("app.services.reports.get_supported_quarters", return_value=["2025Q2", "2025Q3"])
+    @patch("app.services.reports.get_company_periods", return_value=["2025Q2", "2025Q3"])
+    def test_company_quarters_does_not_append_global_default_quarters_without_latest_registry_override(
+        self,
+        _mock_periods: object,
+        _mock_supported: object,
+    ) -> None:
+        payload = company_quarters("microstrategy", 12)
+
+        self.assertEqual(payload["supported_quarters"], ["2025Q2", "2025Q3"])
+        self.assertEqual(payload["all_quarters"], ["2025Q2", "2025Q3"])
 
     @patch("app.main.update_report_artifacts")
     @patch("app.main.export_html_to_pdf")
@@ -818,12 +937,18 @@ class EarningsDigestStudioTestCase(unittest.TestCase):
         quality = evaluate_report_payload(
             {
                 "structure_dimension_used": "management",
-                "latest_kpis": {"revenue_bn": 10.0, "net_income_bn": 1.0},
+                "latest_kpis": {"revenue_bn": 10.0, "net_income_bn": 1.0, "gaap_gross_margin_pct": 40.0},
                 "historical_cube": [{"quarter_label": f"2024Q{i}", "revenue_bn": 9.0 + i, "net_income_bn": 0.8 + i * 0.05} for i in range(1, 5)],
                 "current_segments": [],
                 "current_geographies": [],
-                "qna_themes": [{"label": "A"}, {"label": "B"}],
-                "management_themes": [{"label": "A"}, {"label": "B"}],
+                "qna_themes": [
+                    {"label": "A", "note": "Can margins expand as the mix shifts?"},
+                    {"label": "B", "note": "How sensitive are renewals to pricing?"},
+                ],
+                "management_themes": [
+                    {"label": "A", "note": "Software accounted for most of the increase."},
+                    {"label": "B", "note": "Lower transport costs improved unit economics."},
+                ],
                 "evidence_cards": [{"title": "A"}, {"title": "B"}],
                 "source_materials": [],
             },
@@ -930,8 +1055,16 @@ class EarningsDigestStudioTestCase(unittest.TestCase):
                 {"name": "United States", "value_bn": 7.0, "scope": "quarterly_mapped_from_official_geography"},
                 {"name": "International", "value_bn": 3.0, "scope": "quarterly_mapped_from_official_geography"},
             ],
-            "qna_themes": [{"label": "A"}, {"label": "B"}, {"label": "C"}],
-            "management_themes": [{"label": "A"}, {"label": "B"}, {"label": "C"}],
+            "qna_themes": [
+                {"label": "A", "note": "Can margins expand as the mix shifts?"},
+                {"label": "B", "note": "How sensitive are renewals to pricing?"},
+                {"label": "C", "note": "Which regions are delaying orders?"},
+            ],
+            "management_themes": [
+                {"label": "A", "note": "Software accounted for most of the increase."},
+                {"label": "B", "note": "Lower transport costs improved unit economics."},
+                {"label": "C", "note": "Customer retention improved in Europe."},
+            ],
             "evidence_cards": [{"title": "A"}, {"title": "B"}, {"title": "C"}],
             "source_materials": [
                 {"role": "sec_filing", "status": "cached", "text_length": 100},
@@ -2242,7 +2375,9 @@ class EarningsDigestStudioTestCase(unittest.TestCase):
         self.assertEqual(series_payload["series"]["periodMeta"]["2016Q4"]["accn"], "0001730168-18-000084")
 
     def test_avgo_legacy_quarter_report_handles_missing_guidance_values(self) -> None:
-        payload = build_report_payload("avgo", "2016Q4", 12, refresh_source_materials=False)
+        # The series starts at this filing. Exercise the missing-guidance renderer
+        # independently of the separate full-history eligibility check.
+        payload = build_report_payload("avgo", "2016Q4", 1, refresh_source_materials=False)
         self.assertEqual(payload["calendar_quarter"], "2016Q4")
         self.assertIn("guidance", payload["visuals"])
         self.assertEqual(payload["guidance"]["mode"], "proxy")
@@ -2476,6 +2611,8 @@ class EarningsDigestStudioTestCase(unittest.TestCase):
         self.assertIn("ASML", tickers)
         self.assertEqual(payload[0]["id"], "nvidia")
         self.assertIn("2025Q4", payload[0]["supported_quarters"])
+        meta_card = next(item for item in payload if item["id"] == "meta")
+        self.assertEqual(meta_card["supported_quarters"][-1], "2026Q1")
 
         quarters = self.client.get("/companies/nvidia/quarters", params={"history_window": 12})
         self.assertEqual(quarters.status_code, 200)
@@ -2633,7 +2770,7 @@ class EarningsDigestStudioTestCase(unittest.TestCase):
         normalized_segments = _normalize_segment_items(get_company("alphabet"), parsed["current_segments"])
         self.assertEqual(
             [item["name"] for item in normalized_segments],
-            ["Google properties", "Google Network", "Google subscriptions, platforms, and devices", "Other Bets"],
+            ["Google properties", "Google Network", "Google other", "Other Bets"],
         )
         self.assertEqual(
             [item["name"] for item in parsed["current_geographies"]],
@@ -3236,81 +3373,7 @@ class EarningsDigestStudioTestCase(unittest.TestCase):
 
         self.assertEqual([item["name"] for item in preferred], [item["name"] for item in candidate])
 
-class OfficialSourceResolverUnitTestCase(unittest.TestCase):
-    def setUp(self) -> None:
-        self._backup_root = Path(tempfile.mkdtemp(prefix="official-source-tests-"))
-        self._data_backup_path = self._backup_root / "data-backup"
-        self.addCleanup(self._restore_data_dir)
-        self._previous_source_fetch = os.environ.get("EARNINGS_DIGEST_DISABLE_SOURCE_FETCH")
-        os.environ["EARNINGS_DIGEST_DISABLE_SOURCE_FETCH"] = "1"
-        self.addCleanup(self._restore_source_fetch_env)
-        self._previous_full_coverage = os.environ.get("EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE")
-        os.environ["EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE"] = "0"
-        self.addCleanup(self._restore_full_coverage_env)
-        if DATA_DIR.exists():
-            shutil.move(str(DATA_DIR), str(self._data_backup_path))
-        reports_service.REPORT_JOB_STATES.clear()
-        reports_service.REPORT_JOB_FUTURES.clear()
-        init_db()
-        self.client = TestClient(app)
-
-    def tearDown(self) -> None:
-        shutil.rmtree(self._backup_root, ignore_errors=True)
-
-    def _write_temp_text(self, filename: str, content: str) -> str:
-        path = self._backup_root / filename
-        path.write_text(content, encoding="utf-8")
-        return str(path)
-
-    def _load_backup_official_material(self, company_id: str, calendar_quarter: str, filename: str) -> dict[str, object]:
-        bundled_path = Path(__file__).resolve().parents[1] / "app" / "data" / "cache" / "official-materials" / company_id / calendar_quarter / filename
-        path = self._data_backup_path / "cache" / "official-materials" / company_id / calendar_quarter / filename
-        if not path.exists():
-            path = DATA_DIR / "cache" / "official-materials" / company_id / calendar_quarter / filename
-        if not path.exists():
-            path = bundled_path
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        original_data_dir = DATA_DIR.resolve()
-        backup_data_dir = self._data_backup_path.resolve()
-        bundled_data_dir = (Path(__file__).resolve().parents[1] / "app" / "data").resolve()
-        loaded_from_bundled = path.resolve() == bundled_path.resolve()
-        for key in ("text_path", "raw_path"):
-            value = payload.get(key)
-            if not value:
-                continue
-            source_path = Path(str(value))
-            try:
-                relative = source_path.resolve().relative_to(original_data_dir)
-            except ValueError:
-                try:
-                    bundled_relative = source_path.resolve().relative_to(bundled_data_dir)
-                except ValueError:
-                    bundled_relative = None
-                if loaded_from_bundled and bundled_relative is not None:
-                    payload[key] = str(bundled_data_dir / bundled_relative)
-                continue
-            payload[key] = str((bundled_data_dir if loaded_from_bundled else backup_data_dir) / relative)
-        return payload
-
-    def _restore_data_dir(self) -> None:
-        if DATA_DIR.exists():
-            shutil.rmtree(DATA_DIR, ignore_errors=True)
-        if self._data_backup_path.exists():
-            shutil.move(str(self._data_backup_path), str(DATA_DIR))
-        shutil.rmtree(self._backup_root, ignore_errors=True)
-
-    def _restore_source_fetch_env(self) -> None:
-        if self._previous_source_fetch is None:
-            os.environ.pop("EARNINGS_DIGEST_DISABLE_SOURCE_FETCH", None)
-            return
-        os.environ["EARNINGS_DIGEST_DISABLE_SOURCE_FETCH"] = self._previous_source_fetch
-
-    def _restore_full_coverage_env(self) -> None:
-        if self._previous_full_coverage is None:
-            os.environ.pop("EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE", None)
-            return
-        os.environ["EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE"] = self._previous_full_coverage
-
+class OfficialSourceResolverUnitTestCase(IsolatedCase):
     def test_ir_temporal_alignment_rejects_wrong_year_link(self) -> None:
         self.assertFalse(
             _ir_temporal_alignment(
@@ -4567,6 +4630,9 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
         mock_discover_cached_material_sources: object,
         mock_hydrate: object,
         mock_parse_materials: object,
+        mock_load_materials: object,
+        mock_segments: object,
+        mock_geographies: object,
         mock_store_cache: object,
     ) -> None:
         company = get_company("microsoft")
@@ -5014,6 +5080,7 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
             "updated_at": (datetime.now(timezone.utc) - timedelta(hours=7)).isoformat(),
             "payload": {
                 "payload_schema_version": REPORT_PAYLOAD_SCHEMA_VERSION,
+                "accuracy_report": {"status": "pass"},
                 "release_date": date.today().isoformat(),
             },
         }
@@ -5021,6 +5088,7 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
             "updated_at": (datetime.now(timezone.utc) - timedelta(days=20)).isoformat(),
             "payload": {
                 "payload_schema_version": REPORT_PAYLOAD_SCHEMA_VERSION,
+                "accuracy_report": {"status": "pass"},
                 "release_date": "2020-01-31",
             },
         }
@@ -5618,9 +5686,9 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
         self.assertIn("下一季怎么看", payload["payload"]["guidance_title"])
         self.assertGreaterEqual(len(payload["payload"]["sources"]), 2)
 
-    @patch("app.services.local_data._fetch_remote_company_series")
-    def test_generic_remote_company_report_uses_stubbed_financials(self, mock_fetch: object) -> None:
-        mock_fetch.return_value = _stub_remote_payload("USD")
+    @patch("app.services.local_data._load_cached_remote_series")
+    def test_generic_remote_company_report_uses_stubbed_financials(self, mock_cache: object) -> None:
+        mock_cache.return_value = _stub_remote_payload("USD")
         response = self.client.post(
             "/reports",
             json={"company_id": "walmart", "calendar_quarter": "2025Q4", "history_window": 12, "force_refresh": True},
@@ -5633,9 +5701,9 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
         self.assertGreaterEqual(len(payload["payload"]["takeaways"]), 3)
         self.assertFalse(any("统一研究模板" in item for item in payload["payload"]["takeaways"][:3]))
 
-    @patch("app.services.local_data._fetch_remote_company_series")
-    def test_non_usd_remote_company_keeps_reported_currency(self, mock_fetch: object) -> None:
-        mock_fetch.return_value = _stub_remote_payload("EUR")
+    @patch("app.services.local_data._load_cached_remote_series")
+    def test_non_usd_remote_company_keeps_reported_currency(self, mock_cache: object) -> None:
+        mock_cache.return_value = _stub_remote_payload("EUR")
         record = create_report("asml", "2025Q4", 12, None, True)
         payload = record["payload"]
         self.assertEqual(payload["currency_code"], "EUR")
@@ -6517,7 +6585,7 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
     @patch("app.services.reports.parse_official_materials")
     @patch("app.services.reports.hydrate_source_materials")
     @patch("app.services.reports.resolve_official_sources")
-    def test_build_report_payload_only_strips_impossible_eps_and_unreasonable_structure(
+    def test_build_report_payload_rejects_outlier_revenue_impossible_eps_and_unreasonable_structure(
         self,
         mock_resolve_sources: object,
         mock_hydrate: object,
@@ -6542,7 +6610,9 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
 
         payload = build_report_payload("apple", "2007Q4", 12, refresh_source_materials=False)
 
-        self.assertAlmostEqual(payload["latest_kpis"]["revenue_bn"], 0.022, places=4)
+        # A parsed revenue smaller than a single segment and grossly
+        # inconsistent with the structured quarterly series must be rejected.
+        self.assertAlmostEqual(payload["latest_kpis"]["revenue_bn"], 6.625, places=4)
         self.assertAlmostEqual(payload["latest_kpis"]["net_income_bn"], 1.581, places=3)
         self.assertIsNone(payload["latest_kpis"]["gaap_eps"])
         self.assertFalse(payload["current_segments"])
@@ -6780,23 +6850,7 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
         self.assertTrue(all(item.get("scope") == "annual_filing" for item in payload["current_geographies"]))
 
     def test_parse_official_materials_apple_2017q3_uses_real_quarter_values_from_cached_materials(self) -> None:
-        materials = [
-            self._load_backup_official_material(
-                "apple",
-                "2017Q3",
-                "official-release-apple-a8-kexhibit991q420179302017-htm-https-www-sec-gov-archives-edgar-data-320.json",
-            ),
-            self._load_backup_official_material(
-                "apple",
-                "2017Q3",
-                "call-summary-apple-a8-kexhibit992q420179302017-htm-https-www-sec-gov-archives-edgar-data-320193-.json",
-            ),
-            self._load_backup_official_material(
-                "apple",
-                "2017Q3",
-                "sec-filing-apple-form-10-k-https-www-sec-gov-archives-edgar-data-320193-000032019317000070-a10-k.json",
-            ),
-        ]
+        materials = self._apple_materials()
 
         parsed = parse_official_materials(
             get_company("apple"),
@@ -6843,25 +6897,12 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
             {"url": "https://www.sec.gov/Archives/edgar/data/320193/000032019317000067/a8-kexhibit992q420179302017.htm", "kind": "call_summary", "date": "2017-11-02"},
             {"url": "https://www.sec.gov/Archives/edgar/data/320193/000032019317000070/a10-k20179302017.htm", "kind": "sec_filing", "date": "2017-11-03"},
         ]
-        mock_hydrate_materials.return_value = [
-            self._load_backup_official_material(
-                "apple",
-                "2017Q3",
-                "official-release-apple-a8-kexhibit991q420179302017-htm-https-www-sec-gov-archives-edgar-data-320.json",
-            ),
-            self._load_backup_official_material(
-                "apple",
-                "2017Q3",
-                "call-summary-apple-a8-kexhibit992q420179302017-htm-https-www-sec-gov-archives-edgar-data-320193-.json",
-            ),
-            self._load_backup_official_material(
-                "apple",
-                "2017Q3",
-                "sec-filing-apple-form-10-k-https-www-sec-gov-archives-edgar-data-320193-000032019317000070-a10-k.json",
-            ),
-        ]
+        mock_hydrate_materials.return_value = self._apple_materials()
 
-        payload = build_report_payload("apple", "2017Q3", 12, refresh_source_materials=False)
+        # Test the release/table path in isolation. The bundled XBRL snapshot
+        # also has cash-flow amounts, which use a different reporting scope.
+        with patch.object(reports_service, "get_companyfacts_quarter_supplement", return_value={}):
+            payload = build_report_payload("apple", "2017Q3", 12, refresh_source_materials=False)
 
         latest_kpis = dict(payload["latest_kpis"])
         self.assertAlmostEqual(latest_kpis["operating_cash_flow_bn"], 15.7, places=3)
@@ -6875,6 +6916,17 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
         )
         self.assertIn("回购", shareholder_signal["summary"])
         self.assertIn("分红", shareholder_signal["summary"])
+
+    def test_apple_2017q3_cash_flow_statement_isolated_from_press_release(self) -> None:
+        # Cash paid per the statement of cash flows, computed as FY less 9M.
+        # The release rounds OCF and separately discusses open-market purchases.
+        values = get_companyfacts_quarter_supplement("apple", "2017Q3")
+        self.assertEqual(values["operating_cash_flow_bn"], 15.656)
+        self.assertEqual(values["capital_expenditures_bn"], 3.865)
+        self.assertEqual(values["free_cash_flow_bn"], 11.791)
+        self.assertEqual(values["share_repurchases_bn"], 7.795)
+        self.assertEqual(values["dividends_bn"], 3.270)
+        self.assertEqual(values["capital_return_bn"], 11.065)
 
     def test_parse_official_materials_extracts_shareholder_return_metrics_from_release_narrative(self) -> None:
         release_path = self._write_temp_text(
@@ -7015,6 +7067,42 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
         self.assertAlmostEqual(metrics["operating_cash_flow_bn"], 11.410, places=3)
         self.assertAlmostEqual(metrics["capital_expenditures_bn"], 0.470, places=3)
         self.assertAlmostEqual(metrics["free_cash_flow_bn"], 10.940, places=3)
+
+    def test_extract_cash_flow_metrics_parses_samsung_cash_flow_labels(self) -> None:
+        metrics = _extract_cash_flow_metrics_from_materials(
+            [
+                {
+                    "kind": "official_release",
+                    "flat_text": (
+                        "Appendix 2: Cash Flow (Summary) KRW trillion 2024 4Q25 2025 "
+                        "Cash flows from operating activities 72.98 28.80 85.32 "
+                        "Cash flows from investing activities (53.37) (18.86) (58.83) "
+                        "Purchase of PP&E (51.41) (11.55) (47.52) "
+                        "Cash flows from financing activities (7.80) 5.46 (13.48)"
+                    ),
+                }
+            ]
+        )
+
+        self.assertAlmostEqual(metrics["operating_cash_flow_bn"], 28800.0, places=3)
+        self.assertAlmostEqual(metrics["capital_expenditures_bn"], 11550.0, places=3)
+        self.assertAlmostEqual(metrics["free_cash_flow_bn"], 17250.0, places=3)
+
+    def test_extract_cash_flow_metrics_preserves_parentheses_and_negative_fcf(self) -> None:
+        release = (
+            "Reconciliation from GAAP Net Cash Provided by Operating Activities to Non-GAAP Free Cash Flow "
+            "(in millions) Quarter Ended December 31, 2024 "
+            "Net cash provided by (used in) operating activities $ (500) "
+            "Less: purchases of property and equipment (1,400) "
+        )
+        for suffix in ("", "Free cash flow $ (1,900)", "Free cash flow $ -1,900"):
+            with self.subTest(suffix=suffix):
+                metrics = _extract_cash_flow_metrics_from_materials(
+                    [{"kind": "official_release", "flat_text": release + suffix}]
+                )
+                self.assertAlmostEqual(metrics["operating_cash_flow_bn"], -0.5)
+                self.assertAlmostEqual(metrics["capital_expenditures_bn"], 1.4)
+                self.assertAlmostEqual(metrics["free_cash_flow_bn"], -1.9)
 
     def test_extract_cash_flow_metrics_ignores_annual_statement_totals_for_single_quarter(self) -> None:
         html_path = self._write_temp_text(
@@ -8876,7 +8964,7 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
                 },
             ],
             revenue_bn=24.538,
-            target_calendar_quarter="2017Q3",
+            target_calendar_quarter="2017Q1",
         )
 
         segment_map = {item["name"]: item for item in segments}
@@ -9832,7 +9920,7 @@ class OfficialSourceResolverUnitTestCase(unittest.TestCase):
         self.assertIn("Google Search &amp; other 占收入约 55.4%", trigger_text.group(1))
 
 
-class ReportRegressionUnitTestCase(unittest.TestCase):
+class ReportRegressionUnitTestCase(IsolatedCase):
     def test_ensure_report_payload_defaults_does_not_recompute_existing_heavy_panels(self) -> None:
         payload = {
             "company": get_company("alphabet"),
@@ -10111,11 +10199,12 @@ class ReportRegressionUnitTestCase(unittest.TestCase):
         self.assertAlmostEqual(normalized["historical_cube"][-1]["revenue_yoy_pct"], 73.21451272533115, places=4)
         self.assertAlmostEqual(normalized["historical_cube"][-1]["net_income_qoq_pct"], 34.628643058602314, places=4)
         self.assertNotAlmostEqual(normalized["latest_kpis"]["revenue_yoy_pct"], normalized["latest_kpis"]["revenue_qoq_pct"], places=3)
-        self.assertAlmostEqual(normalized["current_segments"][0]["yoy_pct"], 75.13884103428891, places=4)
-        self.assertAlmostEqual(normalized["historical_cube"][-1]["segments"][0]["yoy_pct"], 75.13884103428891, places=4)
-        self.assertEqual(normalized["visuals"]["segment_mix"], "<svg>mix:75.13884103428891</svg>")
-        self.assertEqual(normalized["visuals"]["income_statement"], "<svg>income:75.13884103428891</svg>")
-        self.assertEqual(normalized["visuals"]["statement_translation"], "<svg>statement:75.13884103428891</svg>")
+        expected_growth = (62.314 / 35.58 - 1) * 100
+        self.assertAlmostEqual(normalized["current_segments"][0]["yoy_pct"], expected_growth, places=4)
+        self.assertAlmostEqual(normalized["historical_cube"][-1]["segments"][0]["yoy_pct"], expected_growth, places=4)
+        self.assertEqual(normalized["visuals"]["segment_mix"], f"<svg>mix:{expected_growth}</svg>")
+        self.assertEqual(normalized["visuals"]["income_statement"], f"<svg>income:{expected_growth}</svg>")
+        self.assertEqual(normalized["visuals"]["statement_translation"], f"<svg>statement:{expected_growth}</svg>")
 
     def test_ensure_report_payload_defaults_refreshes_implausible_official_guidance_from_cached_materials(self) -> None:
         payload = {
@@ -10548,7 +10637,20 @@ class ReportRegressionUnitTestCase(unittest.TestCase):
         self.assertAlmostEqual(latest_kpis["operating_cash_flow_bn"], 53.925, places=3)
         self.assertAlmostEqual(latest_kpis["capital_expenditures_bn"], 2.373, places=3)
         self.assertAlmostEqual(latest_kpis["free_cash_flow_bn"], 51.552, places=3)
-        self.assertEqual(payload["expectation_reset"]["cards"][2]["value"], "$108.9B")
+        self.assertAlmostEqual(latest_kpis["share_repurchases_bn"], 24.701, places=3)
+        self.assertAlmostEqual(latest_kpis["dividends_bn"], 3.921, places=3)
+        self.assertAlmostEqual(latest_kpis["capital_return_bn"], 28.622, places=3)
+
+        # The baseline is a trailing four-quarter mean, not revenue guidance.
+        # Apple FY2026 Q1 belongs to calendar 2025Q4 and must occur only once.
+        revenues = [row["revenue_bn"] for row in payload["historical_cube"][-4:]]
+        self.assertEqual(revenues, [95.359, 94.036, 102.466, 143.756])
+        self.assertTrue(payload["guidance"]["revenue_derived_from_baseline"])
+        self.assertAlmostEqual(payload["guidance"]["revenue_bn"], sum(revenues) / 4)
+        card = payload["expectation_reset"]["cards"][2]
+        self.assertEqual(card["value"], "$108.9B")
+        self.assertIn("非官方数值指引", card["note"])
+        self.assertIsNone(payload["expectation_reset"]["current_guidance_bn"])
 
     @patch("app.services.reports._load_or_parse_historical_official_quarter_payload")
     @patch("app.services.reports.get_company")

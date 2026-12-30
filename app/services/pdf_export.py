@@ -7,6 +7,8 @@ import re
 import tempfile
 
 from playwright.async_api import async_playwright
+from pypdf import PdfReader
+from io import BytesIO
 
 from ..config import EXPORT_DIR
 from ..utils import slugify
@@ -119,7 +121,7 @@ def _inject_head_markup(html_content: str, markup: str) -> str:
 
 def build_pdf_export_html(html_content: str, *, profile: str | None = None) -> str:
     active_profile = str(profile or _pdf_export_profile()).strip().casefold()
-    if active_profile == "full":
+    if active_profile == "full" or '<body class="deck">' in html_content:
         export_html = _inject_body_class(html_content, "pdf-export-full")
         return _inject_head_markup(export_html, FULL_PDF_EXPORT_META)
     export_html = _inject_body_class(html_content, "pdf-export-fast")
@@ -177,12 +179,35 @@ async def _render_pdf_vector_async(filename_stem: str, html_content: str) -> str
         browser = await playwright.chromium.launch()
         page = await browser.new_page(viewport={"width": 1600, "height": 900}, device_scale_factor=2)
         await page.set_content(html_content, wait_until=PDF_READY_WAIT_UNTIL)
-        await page.pdf(
-            path=str(output_path),
+        await page.emulate_media(media="print")
+        await page.evaluate("document.fonts.ready")
+        deck = await page.locator("body.deck").count()
+        if deck:
+            overflow = await page.evaluate("""() => [...document.querySelectorAll('.page')].flatMap((slide,i) => {
+                const area = slide.querySelector('.content');
+                const sub = slide.querySelector('.sub');
+                const overlap = sub && sub.getBoundingClientRect().bottom > area.getBoundingClientRect().top;
+                const spill = [...slide.querySelectorAll('.content, aside, table, .metrics, .hero, .target, article')].some(
+                    node => node.scrollHeight > node.clientHeight + 4 || node.scrollWidth > node.clientWidth + 4);
+                return overlap || spill ? [i+1] : [];
+            })""")
+            if overflow:
+                raise ValueError(f"报告内容超出页面边界，页码 {overflow}")
+        data = await page.pdf(
+            tagged=bool(deck),
+            outline=bool(deck),
             print_background=True,
             prefer_css_page_size=True,
             margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
         )
+        if deck:
+            pages = PdfReader(BytesIO(data)).pages
+            if len(pages) != await page.locator(".page").count() or any(
+                abs(float(p.mediabox.width)/float(p.mediabox.height)-16/9) > .005 for p in pages
+            ):
+                raise ValueError("PDF 页数或比例异常。")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(data)
         await browser.close()
     return str(output_path)
 

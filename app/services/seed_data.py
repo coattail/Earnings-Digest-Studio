@@ -16,6 +16,33 @@ DEFAULT_SUPPORTED_QUARTERS = [
     "2025Q4",
 ]
 
+LATEST_REPORTED_NATURAL_QUARTER_BY_COMPANY = {
+    "amazon": "2026Q1",
+    "asml": "2026Q1",
+    "avgo": "2026Q1",
+    "costco": "2026Q1",
+    "ibm": "2026Q1",
+    "jnj": "2026Q1",
+    "jpm": "2026Q1",
+    "meta": "2026Q1",
+    "microsoft": "2026Q1",
+    "micron": "2026Q1",
+    "oracle": "2026Q1",
+    "samsung": "2026Q1",
+    "starbucks": "2026Q1",
+    "tsla": "2026Q1",
+    "tsmc": "2026Q1",
+    "visa": "2026Q1",
+}
+
+
+def default_supported_quarters_for_company(company_id: str) -> list[str]:
+    quarters = list(DEFAULT_SUPPORTED_QUARTERS)
+    latest_quarter = LATEST_REPORTED_NATURAL_QUARTER_BY_COMPANY.get(company_id)
+    if latest_quarter and latest_quarter not in quarters:
+        quarters.append(latest_quarter)
+    return quarters
+
 
 def build_company(
     company_id: str,
@@ -66,7 +93,7 @@ def build_company(
             "theme_pattern": theme_pattern,
         },
         "structure_priority": structure_priority or ["management"],
-        "supported_quarters": list(DEFAULT_SUPPORTED_QUARTERS),
+        "supported_quarters": default_supported_quarters_for_company(company_id),
         "ir_url": ir_url or "",
         "display_order": display_order,
         "quarter_label_mode": quarter_label_mode or "natural",
@@ -658,6 +685,11 @@ COMPANY_REGISTRY = {
         card_headline="存储价格周期、HBM/先进封装推进与移动终端盈利修复是主线。",
         ir_url="https://images.samsung.com/is/content/samsung/assets/global/ir/docs/",
         display_order=18,
+        official_source={
+            "fiscal_year_end_month": 12,
+            "release_document_hints": ["conference", "earnings", "results", "financial highlights"],
+            "filing_forms": [],
+        },
     ),
     "micron": build_company(
         "micron",

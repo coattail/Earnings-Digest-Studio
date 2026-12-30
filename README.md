@@ -1,337 +1,91 @@
 # Earnings Digest Studio
 
-Earnings Digest Studio is a web-based research tool for generating high-density quarterly earnings reports as previewable HTML and exportable PDF.
+输入公司名称或证券代码，选择自然季度，生成中文横版财报。网页可预览、下载 16:9 PDF 和保存离线 HTML。无需模型密钥。
 
-The product is designed for a single workflow:
+## 快速开始
 
-- choose a listed company
-- choose a calendar quarter
-- dynamically fetch official materials
-- parse KPI, structure, guidance, call highlights, and historical trend data
-- generate a polished deep-dive report automatically
-
-## What It Does
-
-- Generates `14-18` page deep-dive earnings reports
-- Covers current-quarter KPI, guidance, call themes, risks, catalysts, and evidence cards
-- Includes a fixed `12-quarter` growth, structure, and profitability module
-- Uses the same HTML template for web preview and PDF export
-- Supports optional transcript upload in `PDF / TXT / HTML`
-- Prioritizes official sources and uses local cache only to accelerate re-use
-
-## Tech Stack
-
-- FastAPI
-- Jinja2 templates
-- SVG-based chart rendering
-- Playwright for PDF export
-- SQLite for local report/job state
-
-## System Flow
-
-```mermaid
-flowchart LR
-    A["Web UI<br/>company + quarter selection"] --> B["FastAPI endpoints"]
-    B --> C["Official source discovery"]
-    C --> D["Material hydration<br/>SEC / IR / presentation / transcript"]
-    D --> E["Company-specific + generic parsers"]
-    E --> F["Historical quarter cube builder"]
-    F --> G["Report payload assembler"]
-    G --> H["HTML preview"]
-    G --> I["PDF export via Playwright"]
-    D --> J["Local cache"]
-    G --> K["SQLite report/job state"]
-```
-
-## Quick Start
-
-### 1. Clone the repository
+建议使用 Python 3.11 或 3.12。macOS 可运行项目中的 **启动财报工作室.command**，也可以手动启动。
 
 ```bash
 git clone https://github.com/coattail/Earnings-Digest-Studio.git
 cd Earnings-Digest-Studio
-```
-
-### 2. Create a virtual environment
-
-```bash
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```bash
-pip install -e .
+python -m pip install -e .
 python -m playwright install chromium
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
-### 4. Start the app
+访问 [本机财报工作室](http://127.0.0.1:8765/)。首次试用可选 **英伟达 · 2025Q4**，无需联网取数。Linux 需要中文字体，Ubuntu 可安装 `fonts-noto-cjk`，首次安装浏览器时可用 `python -m playwright install --with-deps chromium`。
+
+服务默认供单人本地使用。任务历史和导出文件保存在 `data/`，同一服务的使用者能看到生成记录。不要直接开放到公网。用 `EARNINGS_DIGEST_DATA_DIR` 指定其他私有数据目录。
+
+## 一次生成
+
+在项目虚拟环境中可直接执行命令，无需启动网页服务。
 
 ```bash
-uvicorn app.main:app --reload
+python -m app.cli 英伟达 2025Q4
+python -m app.cli "腾讯控股" "2025 年第四季度" --history-window 16
+python -m app.cli 600519.SS 2025Q4 --force-refresh
+python -m app.cli "示例企业" 2025Q4 --csv quarterly.csv
 ```
 
-Then open:
+输出 JSON 包含 PDF 和 HTML 绝对路径、报告页数、公司、来源、任务 ID 和本地服务的相对路径。每次生成单独存档，同公司同季度的旧文件不会被覆盖。项目内的 [Codex 技能](skills/earnings-digest-pdf-reporter/SKILL.md) 也可调用新版流程。
 
-`http://127.0.0.1:8000`
+## 公司、季度与覆盖范围
 
-## Install As A Codex Skill
+| 输入示例 | 主要数据来源 | 注意事项 |
+| --- | --- | --- |
+| 英伟达、NVIDIA、NVDA、NFLX | [SEC Companyfacts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) 和 [Stock Analysis](https://stockanalysis.com/stocks/nflx/financials/?p=quarterly) | 支持代码、正式名称和常用中文别名。SEC 缺少可用单季数据时改用标准化季报，整份报告标明所用来源。 |
+| 腾讯控股、0700.HK、9988.HK | [Stock Analysis 港股季报](https://stockanalysis.com/quote/hkg/0700/financials/?p=quarterly) | 使用报表币种。例如腾讯在香港上市，财务报表以人民币计。只披露半年的公司可能没有单季值。 |
+| 贵州茅台、000001.SZ、920001.BJ | [东方财富财务报表](https://data.eastmoney.com/bbsj/) | 采用营业总收入和归母净利润。营业总收入可能含利息等项目。沪深在主源不足时还会尝试标准化表。 |
+| 三星电子、005930.KS | [Stock Analysis](https://stockanalysis.com/quote/krx/005930/financials/?p=quarterly) | 季度及币种以实际报表为准。 |
+| 其他市场、私营公司、自有财务口径 | 网页导入 CSV | 仅读取上传值，不发起外部数据请求。 |
 
-This repo now includes an installable skill at:
+检索名录包含 SEC 公开代码与沪深北港证券。**可检索不等于存在指定季度的财报**。没有准确匹配会提示候选。若同名、跨市场或多股类，请优先选择准确代码。没有单季数据时会明确提示，可手动选择其他季度或导入 CSV。不会悄悄改用最近一期。
 
-`skills/earnings-digest-pdf-reporter`
+- `2025Q4`、`Q4 2025` 和 `2025 年第四季度` 等价。自然季度按财务报告期中点归类，封面另列实际截止日、可核实的财年和财季。英伟达截至 2026-01-25 的 FY2026 Q4 对应 2025Q4。
+- 根据可用指标决定页数。典型内容包括要点、同比环比、收入构成、利润表、净利润变动归因、现金流、资产负债、研发、回购分红、滚动四季、条件测算、历史表和可点击来源。仅在有可核对材料时显示分部和管理层指引。主流程不自动推测管理层发言或市场预期。
+- 必须有本季营收和净利润。历史窗口 8 至 16 季，默认 12 季，缺失期间不插值。同比、环比只比较相应期间。基期非正或当期亏损时不报告常规增长率。滚动数据须有四个连续季度。
+- 累计流量按同年同口径的相邻累计额相减，资产负债使用期末余额。稀释每股收益不做年度减法。自由现金流取经营现金流减资本支出，负值保留。该定义可能与公司的调整口径不同。银行单独处理净利息收入，不展示普通企业自由现金流推断。
+- 两项利润归因分别为营收差额乘上年净利率、本季营收乘净利率差额。这是数学分解，无法单凭数字证明经营原因。
 
-If you already have Codex's `$skill-installer`, install it from GitHub with:
+## 离线与数据更新
 
-```bash
-python3 ~/.codex/skills/.system/skill-installer/scripts/install-skill-from-github.py \
-  --repo coattail/Earnings-Digest-Studio \
-  --path skills/earnings-digest-pdf-reporter
+随附 8 份由 SEC 公开申报整理的压缩季度序列，覆盖 NVDA、AAPL、MSFT、AMZN、GOOGL、META、TSLA、AVGO 的 2025Q4 等历史期间。每份记录保留原始科目、申报号和衍生字段。可用 `python -m scripts.freeze_facts /path/to/sec-companyfacts` 从已有的 `*-companyfacts.json` 重新整理。使用快照时，报告明确标识“内置快照”。
+
+| 设置 | 用途 |
+| --- | --- |
+| `EARNINGS_DIGEST_SEC_USER_AGENT` | 在线查询 SEC 时建议设置含真实机构名和联系邮箱的标识。遵守 [SEC 数据访问要求](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)。 |
+| `EARNINGS_DIGEST_DISABLE_SOURCE_FETCH=1` | 新版禁止远程取数，只使用有效缓存、快照或导入文件。 |
+| `--force-refresh` 或网页刷新选项 | 跳过默认的 12 小时缓存并尝试重新取数。若网络失败而使用旧数据，报告标记缓存或快照。 |
+
+离线检索名录来源为 [SEC](https://www.sec.gov/files/company_tickers.json)、[港交所](https://www.hkex.com.hk/Services/Trading/Securities/Securities-Lists)、[上交所](https://www.sse.com.cn/assortment/stock/list/share/)、[深交所](https://www.szse.cn/market/product/stock/list/index.html) 和 [北交所代码与简称数据](https://github.com/guidebee/china-stock-data)。SEC 名录快照日期为 2026-11-03，沪深北港名录整理于 2026-12-30。可手动运行 `python -m app.services.company_search --refresh` 更新本地 SEC 名录缓存。公司名录、季度数据和本地生成记录分别存储。
+
+## CSV 输入
+
+在首页点击“导入 CSV”，下载示例并**替换样例行**。每个 UTF-8 文件只包含一家公司、一个币种，每行一个自然季度。上限 2 MB 和 400 行。金额用原币单位，资本支出、回购和分红填支出正数，亏损和负经营现金流如实填负数。未知选填项留空。不要把半年或全年累计值直接当作单季数据。
+
+```csv
+period,currency,revenue,net_income,operating_cash_flow,capex
+2024Q4,CNY,97000000,9700000,11500000,4200000
+2025Q4,CNY,120000000,15500000,18600000,6800000
 ```
 
-Restart Codex after installation.
+仅前四列必填。所有可选列见 `GET /api/template.csv`。CSV 不保存原文件，生成的 PDF、HTML 和历史仍会保存在本地。
 
-The installed skill can auto-detect a local clone of this repo. If detection fails, set:
+## API 和验证
 
-```bash
-export EARNINGS_DIGEST_STUDIO_ROOT=/absolute/path/to/Earnings-Digest-Studio
-```
-
-## Run Tests
+- `GET /api/companies?q=微软` 检索名称与代码。
+- `POST /api/decks` 接收表单字段 `company`、`quarter`，可选 `history_window`、`force_refresh`、`file`，返回 HTTP 202 和任务 ID。
+- `GET /api/decks/{id}` 查询进度，完成后返回 `preview_url`、`pdf_download_url`、`html_download_url`。失败时提供 `error`。服务重启后未完成的任务需重新提交。
+- `GET /api/decks` 列出最近任务。每个进程同时执行两个导出，排队及执行总数限制为八个。
+- [本机交互式 API 文档](http://127.0.0.1:8765/docs) 和 [经典版工作流](docs/classic.md) 提供更多细节。经典版保留原有专用公司解析器、IR 材料和电话会附件接口，覆盖范围与新版不同。
 
 ```bash
 python -m unittest discover -s tests
+python scripts/verify_decks.py
 ```
 
-## Quality Audit (All Companies / All Quarters)
-
-Use the built-in audit script to batch-check generation quality without manually opening each company-quarter report.
-
-```bash
-EARNINGS_DIGEST_DISABLE_SOURCE_FETCH=1 ./.venv/bin/python scripts/audit_dynamic_reports.py \
-  --all-quarters \
-  --history-window 12 \
-  --allow-fallback \
-  --strict \
-  --output tmp/audit-all.json \
-  --summary-markdown tmp/audit-summary.md
-```
-
-`--strict` exits non-zero when any quarter is `fail` or `error`.
-`--allow-fallback` runs the legacy baseline quality rules (useful for offline/cache-only CI runs).
-
-To enforce **no-fallback full coverage** (recommended for production acceptance), run:
-
-```bash
-./.venv/bin/python scripts/audit_dynamic_reports.py \
-  --all-quarters \
-  --history-window 12 \
-  --strict \
-  --output tmp/audit-full-coverage.json \
-  --summary-markdown tmp/audit-full-coverage.md
-```
-
-Full-coverage mode requires online official-source fetching; do **not** set `EARNINGS_DIGEST_DISABLE_SOURCE_FETCH=1`.
-
-To refresh the runtime-ready quarter map from a true full-history audit, write it in the same run:
-
-```bash
-./.venv/bin/python scripts/audit_dynamic_reports.py \
-  --all-quarters \
-  --strict \
-  --write-ready-map data/cache/full-coverage-ready-quarters.json \
-  --output tmp/audit-full-coverage.json \
-  --summary-markdown tmp/audit-full-coverage.md
-```
-
-When `--write-ready-map` is enabled, the audit automatically includes quarters that are still hidden from current product selectors so the resulting map can reopen newly-passing historical periods.
-If a full run times out, rerun the exact same command with `--resume` and the existing `--output` path; the audit will skip companies that already have quarter results persisted in that JSON checkpoint.
-
-At runtime, report generation now uses full-coverage gate by default. You can temporarily disable it with:
-
-```bash
-EARNINGS_DIGEST_REQUIRE_FULL_COVERAGE=0
-```
-
-The JSON output now includes `summary.focus_companies` and per-company `top_issue_codes` to help prioritize parser and data-coverage fixes.
-Quarter selectors now default to report-ready periods only (history window must have complete revenue + net-income coverage).
-GitHub Actions workflow [`quality-gate.yml`](.github/workflows/quality-gate.yml) runs this strict audit automatically and uploads JSON/Markdown artifacts.
-
-To inspect parser backlog (including quarters hidden from product selectors), add `--include-unready` with `--all-quarters`.
-
-## API Overview
-
-The app ships with both page routes and JSON endpoints.
-
-| Endpoint | Method | Purpose |
-| --- | --- | --- |
-| `/` | `GET` | Home page |
-| `/companies` | `GET` | List supported companies and themes |
-| `/companies/{company_id}/quarters` | `GET` | Return available quarter options |
-| `/uploads` | `POST` | Upload transcript material |
-| `/reports` | `POST` | Generate a report synchronously |
-| `/skill/reports` | `POST` | Skill-friendly sync report generation from natural company + quarter input |
-| `/report-jobs` | `POST` | Start async report generation with progress |
-| `/report-jobs/{job_id}` | `GET` | Poll job progress |
-| `/skill/report-jobs` | `POST` | Skill-friendly async report generation from natural company + quarter input |
-| `/skill/report-jobs/{job_id}` | `GET` | Poll skill job progress and auto-finalize PDF when possible |
-| `/reports/{report_id}` | `GET` | Return report payload |
-| `/reports/{report_id}/preview` | `GET` | Open HTML preview |
-| `/reports/{report_id}/export.pdf` | `POST` | Export report to PDF |
-| `/reports/{report_id}/download.pdf` | `GET` | Download generated PDF |
-
-### Example: create a report job
-
-```bash
-curl -X POST http://127.0.0.1:8000/report-jobs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "company_id": "alphabet",
-    "calendar_quarter": "2025Q4",
-    "history_window": 12,
-    "force_refresh": false
-  }'
-```
-
-### Main request body
-
-```json
-{
-  "company_id": "alphabet",
-  "calendar_quarter": "2025Q4",
-  "history_window": 12,
-  "manual_transcript_upload_id": null,
-  "force_refresh": false
-}
-```
-
-## Data Expectations
-
-This repository can dynamically fetch official materials on demand, but it also expects two local structured data sources for baseline historical series and legacy segment support:
-
-- `../Tech-Analysis/data.js`
-- `../nvidia-revenue-chart/data/nvidia_quarterly_revenue_by_segment.csv`
-
-These paths are referenced in [app/config.py](app/config.py).
-
-If you do not keep those repositories as sibling folders, you have two options:
-
-1. place the required datasets in equivalent relative locations
-2. update the path constants in [app/config.py](app/config.py) to match your local setup
-
-## Generated Data and Cache
-
-The app creates a local `data/` directory at runtime for:
-
-- `data/cache/`: official materials, discovered sources, and other reusable cache
-- `data/uploads/`: optional user-uploaded transcripts
-- `data/exports/`: generated PDF files
-- `data/earnings_digest.sqlite3`: local app database
-
-These files are not required to be committed. They can be deleted and rebuilt.
-
-## Repository Layout
-
-```text
-app/
-  main.py                  FastAPI entrypoint
-  config.py                app paths and shared constants
-  templates/               home page and report HTML templates
-  static/                  CSS and client-side JS
-  services/                parsing, report building, charts, export, and source resolution
-scripts/                   helper scripts for OCR and auditing
-tests/                     unittest suite
-data/                      runtime cache, exports, uploads, and SQLite state
-```
-
-## Parsing Strategy
-
-- Prefer official-source parsing over static fixtures whenever source material is available.
-- Combine company-specific parsers with generic parsing instead of relying on one universal extractor.
-- Backfill historical structure and KPI fields quarter by quarter when the latest report alone is not enough.
-- Keep cache as a speed layer only, not as the product itself.
-- Make disclosure limitations explicit when an issuer truly does not publish a stable split.
-
-## Current Status
-
-The project already supports:
-
-- a web UI for company and quarter selection
-- preview and PDF export
-- dynamic official-source discovery
-- historical 12-quarter analysis
-- company-specific parser extensions for multiple large-cap U.S. and ADR names
-
-The codebase is still evolving, especially in:
-
-- historical parser coverage for older quarters
-- source normalization across companies
-- report-generation speed and cache strategy
-- layout refinement for edge-case reports
-
-## FAQ
-
-### Is this a pre-baked report library?
-
-No. The intended workflow is on-demand generation. The app discovers official materials, fetches them, parses them, and assembles a report when the user requests one. Local cache exists only to speed up repeated runs.
-
-### Why is first-run report generation sometimes slow?
-
-Because the pipeline may need to:
-
-- discover official IR and SEC sources
-- download or hydrate source materials
-- parse long filings, decks, and call materials
-- backfill a 12-quarter historical window
-
-Repeat runs are faster because source and material cache can be re-used.
-
-### Can I delete the `data/` folder?
-
-You can safely delete cache, exports, uploads, and the SQLite database. The app will recreate runtime directories automatically. Deleting them just removes local state and cached materials.
-
-### Why do some companies still need custom parser logic?
-
-Official disclosure formats vary widely across issuers and across time. The codebase uses both generic parsing and company-specific parsing to keep structure, KPI, and geography extraction usable across current and historical quarters.
-
-### Does the project require downloaded source libraries committed to git?
-
-No. Runtime source files live under `data/cache/` and are ignored by git. The repository only stores code, templates, tests, and lightweight directory placeholders.
-
-## Roadmap
-
-- Improve older-quarter parser coverage across the full company pool
-- Reduce first-run latency for deep historical backfill
-- Further normalize geography and segment taxonomy across issuers
-- Improve progress reporting so long stages feel more truthful
-- Expand report QA around edge-case layouts and sparse disclosures
-- Add more maintainable source adapters for companies with unstable IR pages
-
-## Contributing
-
-Contributions are welcome, especially in these areas:
-
-- parser robustness
-- PDF layout quality
-- source discovery reliability
-- test coverage for historical edge cases
-- documentation and setup experience
-
-Suggested workflow:
-
-1. Fork the repository
-2. Create a feature branch
-3. Add or update tests when behavior changes
-4. Keep runtime cache and generated files out of commits
-5. Open a pull request with a concise explanation of the change
-
-## License
-
-No license has been added yet. Until a license is explicitly published, reuse rights are not granted by default.
-
-## Notes
-
-- First-run report generation is slower because official materials may need to be discovered and downloaded.
-- Repeated generation is faster because reusable source/material cache is stored under `data/cache/`.
-- PDF export depends on Playwright Chromium being installed locally.
+第二条命令会在临时目录中离线生成三份真实 PDF，检查文字、来源链接、页数及宽高比。
