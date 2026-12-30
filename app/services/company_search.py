@@ -19,8 +19,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from ..config import CACHE_DIR
 from .seed_data import COMPANY_REGISTRY
 
@@ -288,6 +286,8 @@ def resolve_company(query: str) -> dict[str, Any]:
 
 def refresh_company_directory() -> int:
     """Refresh only on explicit request. Validate and replace the cache atomically."""
+    import httpx
+
     if os.getenv("EARNINGS_DIGEST_DISABLE_SOURCE_FETCH", "").lower() in {"1", "true", "on", "yes"}:
         raise CompanySearchError("已禁用网络，当前使用本地名录。", "directory_offline")
     agent = os.getenv("EARNINGS_DIGEST_SEC_USER_AGENT") or (

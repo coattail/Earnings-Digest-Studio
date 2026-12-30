@@ -24,6 +24,9 @@ class PagesTest(unittest.TestCase):
                 check=True,
             )
             self.assertTrue((site / "mark.svg").is_file())
+            lookup = json.loads((site / "companies.json").read_text(encoding="utf-8"))
+            codes = {ticker for ticker, _, _, _ in lookup}
+            self.assertTrue({"NVDA", "NFLX", "0700.HK", "600519.SS"} <= codes)
             companies = json.loads((site / "manifest.json").read_text(encoding="utf-8"))["companies"]
             self.assertEqual([c["ticker"] for c in companies], list(TICKERS))
             for company in companies:

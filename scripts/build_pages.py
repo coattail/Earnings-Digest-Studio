@@ -1,4 +1,4 @@
-"""Build the public static site from the bundled SEC snapshots only."""
+"""Build the public catalog and search index from bundled files only."""
 
 from __future__ import annotations
 
@@ -61,6 +61,26 @@ def build_company(ticker: str, output: Path) -> dict:
     )
 
 
+def build_directory(output: Path) -> None:
+    # Send the autocomplete box only the public display fields. The reporting
+    # engine independently resolves the chosen code against the same files.
+    from app.services.company_search import _directory
+
+    directory = _directory()
+    aliases = {key: [] for key in directory.records}
+    for alias, keys in directory.names.items():
+        for key in keys:
+            aliases[key].append(alias)
+    rows = [
+        [r["ticker"], r["name"], r["market"], " ".join(aliases[key])]
+        for key, r in directory.records.items()
+        if r["market"] in {"SEC", "SHA", "SHE", "BSE", "HKEX"}
+    ]
+    (output / "companies.json").write_text(
+        json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+    )
+
+
 def build_catalog(output: Path) -> None:
     (output / "reports").mkdir(parents=True, exist_ok=True)
     companies = [build_company(ticker, output) for ticker in TICKERS]
@@ -81,6 +101,7 @@ def main() -> None:
         shutil.copytree(ROOT / "pages", output, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".*"))
         shutil.copyfile(ROOT / "app/static/mark.svg", output / "mark.svg")
         build_catalog(output)
+        build_directory(output)
 
 
 if __name__ == "__main__":

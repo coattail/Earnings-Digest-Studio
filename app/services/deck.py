@@ -52,6 +52,20 @@ LABEL = {
     "net_interest_income": "净利息收入",
     "noninterest_income": "非利息收入",
 }
+EASTMONEY = {
+    "东方财富": (
+        "营业总收入",
+        "取营业总收入与归属于母公司股东的净利润。除第一季度外，流量项目用同一财年的本期累计数减上一期累计数。",
+    ),
+    "东方财富（港股）": (
+        "营运收入",
+        "取营运收入（金融公司取经营收入总额）和股东应占溢利，按利润表披露币种列示。除第一财季外，流量项目按同一财年相邻两期累计数之差计算。",
+    ),
+    "东方财富（美股）": (
+        "营业收入",
+        "取单季营业收入（金融公司取收入总额）及归母净利润。资产负债项目为期末余额，金额按财报币种列示。",
+    ),
+}
 SEGMENTS = {
     "Data Center": "数据中心",
     "Gaming": "游戏",
@@ -193,8 +207,10 @@ def _links(series, cur, history):
         add("SEC Companyfacts", series["url"], f"CIK {cik:010d}  ·  XBRL 历史财务数据")
         if cur.get("segment_url") and not cur.get("release"):
             add("业务收入明细", cur["segment_url"], "公司申报文件")
-    elif series["source"] == "东方财富":
-        add("东方财富 · 利润表", series["url"], "营业总收入及归母净利润，人民币元")
+    elif series["source"] in EASTMONEY:
+        revenue_label = EASTMONEY[series["source"]][0]
+        unit = "人民币元" if series["source"] == "东方财富" else cur["currency"]
+        add(series["source"] + " · 利润表", series["url"], f"{revenue_label}及归母净利润，{unit}")
     elif series["url"]:
         add("Stock Analysis", series["url"], "标准化单季报表，金额按页面披露精度换算")
     else:
@@ -245,8 +261,8 @@ def build_model(series, window=12, brand_color=""):
         or (cur.get("net_interest_income") and rev > 0 and cur["net_interest_income"] > rev * 0.35)
     )
     labels = dict(LABEL)
-    if series["source"] == "东方财富":
-        labels.update(revenue="营业总收入", net_income="归母净利润", net_margin="归母净利率")
+    if series["source"] in EASTMONEY:
+        labels.update(revenue=EASTMONEY[series["source"]][0], net_income="归母净利润", net_margin="归母净利率")
     if bank:
         for r in by.values():
             for key in ("fcf", "ttm_fcf", "fcf_margin", "conversion"):
@@ -724,13 +740,8 @@ def build_model(series, window=12, brand_color=""):
                 "采用公开季度表中的标准化净利润与营业利润。报表分类及四舍五入可能造成其与公司原始公告存在差异。",
             )
         )
-    if series["source"] == "东方财富":
-        methods.append(
-            (
-                "财务口径",
-                "取营业总收入与归属于母公司股东的净利润。除第一季度外，流量项目用同一财年的本期累计数减上一期累计数。",
-            )
-        )
+    if series["source"] in EASTMONEY:
+        methods.append(("财务口径", EASTMONEY[series["source"]][1]))
     if series["source"] == "用户导入":
         methods.append(
             ("输入口径", "采用导入文件标注的季度和币种。每行应为单季金额，资产负债项目为该季期末余额。")

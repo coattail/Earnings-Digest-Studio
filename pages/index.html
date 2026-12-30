@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="在 Earnings Digest Studio 阅读英伟达、苹果、微软等公司的中文季度财报，查看营收与利润趋势，下载 16:9 横版 PDF 和离线 HTML。">
+  <meta name="description" content="在 Earnings Digest Studio 输入公司代码和自然季度，在线生成美股、港股和 A 股中文财报，查看营收与利润趋势，下载 16:9 横版 PDF 和离线 HTML。">
   <title>季度财报工作室 · Earnings Digest Studio</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
-  <link rel="stylesheet" href="site.css">
-  <script defer src="site.js"></script>
+  <link rel="stylesheet" href="site.css?v=2">
+  <script type="module" src="site.js?v=2"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -22,6 +22,7 @@
     <symbol id="icon-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
     <symbol id="icon-cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
     <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.5"/></symbol>
+    <symbol id="icon-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M9 15v-4m5 4V5m5 10V8"/></symbol>
     <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
   </svg>
   <header>
@@ -39,33 +40,45 @@
     <noscript>请启用 JavaScript 查看财报库。</noscript>
     <p id="error" role="alert" hidden>财报库加载失败，请检查网络后<a href="./">重新加载</a>。</p>
     <section class="studio" aria-labelledby="title">
-      <div class="settings">
+      <form class="settings" id="generate-form">
         <h1 id="title">季度财报工作室</h1>
-        <p class="intro">选择公司和季度，在线预览并下载中文财报。</p>
-        <label for="company">公司</label>
+        <p class="intro">输入美股、港股或 A 股代码，生成中文季度财报。</p>
+        <label for="company">公司名称或股票代码</label>
         <div class="field company">
-          <img id="logo" width="30" height="30" alt="">
-          <strong id="name">正在加载…</strong><span id="ticker"></span>
-          <svg><use href="#icon-down"/></svg>
-          <select id="company" disabled></select>
+          <svg><use href="#icon-search"/></svg>
+          <input id="company" placeholder="如 NVDA、0700.HK、600519" maxlength="120" required
+            role="combobox" aria-expanded="false" aria-controls="matches" aria-autocomplete="list"
+            autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+          <button id="clear" type="button" aria-label="清空公司" hidden><svg><use href="#icon-cross"/></svg></button>
+          <div id="matches" role="listbox" aria-label="公司候选" hidden></div>
+        </div>
+        <div class="examples">
+          <span>试试</span>
+          <button type="button" data-code="NVDA">NVDA</button>
+          <button type="button" data-code="NFLX">NFLX</button>
+          <button type="button" data-code="0700.HK">腾讯控股</button>
+          <button type="button" data-code="600519.SS">贵州茅台</button>
         </div>
         <fieldset>
-          <legend>自然季度<button data-guide aria-label="了解自然季度"><svg><use href="#icon-info"/></svg></button></legend>
+          <legend>自然季度<button type="button" data-guide aria-label="了解自然季度"><svg><use href="#icon-info"/></svg></button></legend>
           <div class="period">
             <div class="field year">
               <svg><use href="#icon-calendar"/></svg>
               <span id="selected-year"></span>
               <svg><use href="#icon-down"/></svg>
-              <select aria-label="年份" id="year" disabled></select>
+              <select aria-label="年份" id="year"></select>
             </div>
             <div class="quarters" id="quarters"></div>
           </div>
         </fieldset>
-        <div class="downloads">
-          <a class="primary" id="pdf" download><svg><use href="#icon-download"/></svg>下载 PDF</a>
-          <a id="html" download><svg><use href="#icon-file"/></svg>保存 HTML</a>
+        <button class="primary" id="generate" type="submit">
+          <svg><use href="#icon-chart"/></svg><span>获取数据并生成财报</span>
+        </button>
+        <div class="status">
+          <span id="feedback" role="status" aria-live="polite"></span>
+          <button id="cancel" type="button" hidden>取消</button>
         </div>
-      </div>
+      </form>
       <div class="preview" aria-label="财报预览">
         <div class="stack">
           <div class="slide">
@@ -78,14 +91,18 @@
           <button class="round" id="prev" aria-label="上一页" disabled><svg><use href="#icon-left"/></svg></button>
           <span id="page" aria-live="polite"></span>
           <button class="round" id="next" aria-label="下一页" disabled><svg><use href="#icon-right"/></svg></button>
-          <button id="expand"><svg><use href="#icon-expand"/></svg>展开阅读</button>
+          <button id="expand" aria-label="展开阅读"><svg><use href="#icon-expand"/></svg><span>展开阅读</span></button>
+          <a id="html" download aria-label="保存 HTML"><svg><use href="#icon-file"/></svg><span>保存 </span>HTML</a>
+          <a id="pdf" download aria-label="下载 PDF"><svg><use href="#icon-download"/></svg><span>下载 </span>PDF</a>
         </div>
+        <div id="report-info" aria-live="polite"></div>
+        <div id="export-info" role="status"></div>
       </div>
     </section>
 
     <section id="library" aria-labelledby="library-title">
       <div class="library-bar">
-        <h2 id="library-title">财报库</h2>
+        <h2 id="library-title">示例财报库</h2>
         <span id="count" aria-live="polite"></span>
         <div class="filters">
           <label class="search">
@@ -93,8 +110,8 @@
             <input type="search" id="query" placeholder="搜索公司或代码" aria-label="搜索公司或代码" maxlength="80" autocomplete="off">
           </label>
           <div class="field filter">
-            <span id="filter-name">最新收录</span><svg><use href="#icon-down"/></svg>
-            <select id="filter" aria-label="筛选财报库季度"><option value="">最新收录</option></select>
+            <span id="filter-name">最近收录</span><svg><use href="#icon-down"/></svg>
+            <select id="filter" aria-label="筛选财报库季度"><option value="">最近收录</option></select>
           </div>
         </div>
       </div>
@@ -103,8 +120,8 @@
     </section>
   </main>
   <footer class="wrap">
-    <span>数据源为 SEC Companyfacts 内置快照，仅供研究参考。</span>
-    <a href="https://github.com/coattail/Earnings-Digest-Studio#快速开始" target="_blank" rel="noopener">本地运行，生成更多公司财报<svg><use href="#icon-arrow"/></svg></a>
+    <span>在线取数来自东方财富，示例来自 SEC 快照。仅供研究参考。</span>
+    <a href="https://github.com/coattail/Earnings-Digest-Studio#快速开始" target="_blank" rel="noopener">本地运行与 CSV 导入<svg><use href="#icon-arrow"/></svg></a>
   </footer>
 
   <dialog id="guide" aria-labelledby="guide-title">
@@ -112,13 +129,16 @@
       <h2 id="guide-title">使用指南</h2>
       <button class="round" data-close aria-label="关闭指南"><svg><use href="#icon-cross"/></svg></button>
     </div>
-    <h3>收录了哪些报告？</h3>
-    <p>网页版从项目自带的 SEC 公开申报快照生成报告，每家公司收录最近 8 个可用季度。「最新收录」显示各公司在这批数据中的最后一期，可能早于最新披露的财报。</p>
+    <h3>如何在线生成？</h3>
+    <p>输入股票代码或从候选中选定公司，选择自然季度，再点「获取数据并生成财报」。浏览器会向东方财富请求该公司的公开报表，在本机完成计算。首次需加载生成工具，后续可重复使用。</p>
+    <p>数据以来源已收录的披露为准。缺少单季营收或净利润时会提示，半年报不会平分成两季。公司名录仅用于查找代码。</p>
+    <h3>示例财报库有什么区别？</h3>
+    <p>网页版从项目自带的 SEC 公开申报快照生成报告，每家公司收录最近 8 个可用季度。「最近收录」显示各公司在这批数据中的最后一期，可能早于最新披露的财报。</p>
     <h3>自然季度与财季有什么区别？</h3>
     <p>这里按报告期中点所在的自然季度归类。例如，英伟达截至 2026 年 1 月 25 日的 FY2026 Q4 归入 2025 Q4。实际截止日和财季见报告封面。</p>
     <h3>如何阅读和保存？</h3>
-    <p>选择公司和季度，或点击财报库中的公司卡片。用左右方向键翻页，点击封面可连续阅读整份报告。PDF 适合横屏演示，保存 HTML 后可以离线阅读。报告末页列出来源。</p>
-    <h3>如何生成其他财报？</h3>
+    <p>在预览区查看当前报告的公司、季度和来源。用左右方向键翻页，点击封面可连续阅读整份报告。在线生成的 PDF 为高清图片版，可用「单独打开」后的浏览器打印功能保存可选中文字的 PDF。保存 HTML 后可以离线阅读。报告末页列出来源。</p>
+    <h3>本地版还有哪些功能？</h3>
     <p>本地版支持在线取数、导入自己的 CSV、调整配色和保留历史记录。</p>
     <a class="text-link" href="https://github.com/coattail/Earnings-Digest-Studio#快速开始" target="_blank" rel="noopener">查看本地运行步骤<svg><use href="#icon-arrow"/></svg></a>
   </dialog>
@@ -129,6 +149,7 @@
       <a id="reader-pdf" download><svg><use href="#icon-download"/></svg>PDF</a>
       <button class="round" data-close autofocus aria-label="关闭阅读"><svg><use href="#icon-cross"/></svg></button>
     </div>
+    <span id="reader-status" role="status"></span>
     <iframe id="document" title="完整季度报告"></iframe>
   </dialog>
 </body>

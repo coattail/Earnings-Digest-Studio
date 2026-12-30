@@ -8,7 +8,11 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 
-import httpx
+# The browser adapter provides a local response lookup and does not ship httpx.
+try:
+    from httpx import HTTPError
+except ModuleNotFoundError:
+    HTTPError = OSError
 
 _API = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 _ENDS = ("03-31", "06-30", "09-30", "12-31")
@@ -58,6 +62,11 @@ def _url(security, table):
 
 def mainland_url(company):
     return _url(_security(company), "INCOME")
+
+
+def mainland_urls(company):
+    security = _security(company)
+    return [_url(security, table) for table in ("INCOME", "CASHFLOW", "BALANCE")]
 
 
 def _index(raw, security):
@@ -125,7 +134,7 @@ def _flows(mapping, current, previous, quarter):
 def _optional(fetch, url, security):
     try:
         return _index(fetch(url), security)
-    except (httpx.HTTPError, OSError, ValueError, TypeError):
+    except (HTTPError, OSError, ValueError, TypeError):
         return {}
 
 
@@ -136,7 +145,7 @@ def fetch_mainland(company, fetch):
     fiscal year, while balance sheet values always describe the report date.
     """
     security = _security(company)
-    income_url, cash_url, balance_url = (_url(security, k) for k in ("INCOME", "CASHFLOW", "BALANCE"))
+    income_url, cash_url, balance_url = mainland_urls(company)
     income = _index(fetch(income_url), security)
     if not income:
         return [], income_url

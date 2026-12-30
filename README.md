@@ -2,15 +2,20 @@
 
 输入公司名称或证券代码，选择自然季度，生成中文横版财报。网页可预览、下载 16:9 PDF 和保存离线 HTML。无需模型密钥。
 
-**[打开在线财报库](https://coattail.github.io/Earnings-Digest-Studio/)** · [直接阅读英伟达 2025 Q4](https://coattail.github.io/Earnings-Digest-Studio/?ticker=NVDA&period=2025Q4)
+**[打开在线财报工作室](https://coattail.github.io/Earnings-Digest-Studio/)** · [在线生成腾讯控股 2025 Q4](https://coattail.github.io/Earnings-Digest-Studio/?ticker=0700.HK&period=2025Q4&live=1) · [查看英伟达 SEC 示例](https://coattail.github.io/Earnings-Digest-Studio/?ticker=NVDA&period=2025Q4)
 
-网页版收录 8 家公司的 64 份季度报告，可按名称、代码或自然季度筛选，在线翻页，下载 PDF 和离线 HTML。数据取自仓库内置的 SEC 快照，各公司收录的最后一期可能不同。获取新数据、导入 CSV 或自定义报告请使用[本地版](#快速开始)。
+输入美股、港股或 A 股代码（如 `NVDA`、`0700.HK`、`600519`），选择自然季度，点击 **获取数据并生成财报**。浏览器按次向东方财富查询已披露的财务报表，使用与本地版相同的报告模板和计算逻辑。无需安装软件或填写密钥。首次生成时需下载浏览器端运行环境。
+
+- **在线生成**。按报告期中点归入自然季度。美股读取单季度数据，港股、A 股用同一财年相邻累计数据计算单季值，金额按报表币种列示。名录、可用指标和历史深度因公司而异，更新进度取决于数据源。未取得指定季度的营收或归母净利润会提示，缺失数据不会用其他季度代替。
+- **查看与保存**。生成后可翻页、展开阅读、保存离线 HTML 或直接下载 16:9 高清图片版 PDF。需要可选中文字时，点击「展开阅读」和「单独打开」，用浏览器打印为 PDF。分享在线生成后的网址会按相同证券和季度重新查询，数据修订后结果可能变化。
+- **示例财报库**。8 家公司的 64 份预生成报告来自内置 SEC 快照，可直接阅读、下载。示例与在线查询独立，报告中会列出数据来源。
+- **本地版**。需要从 SEC 或 Stock Analysis 取数、导入 CSV、自定义配色或管理本地历史记录时，请按[快速开始](#快速开始)运行。
 
 ![英伟达、腾讯控股与贵州茅台的季度财报封面](docs/company-themes.png)
 
 ## 公司风格
 
-新版默认随公司匹配主色、辅助色和版式。输入代码或从候选列表选择公司后，可以在「报告设置」查看色样。预览、离线 HTML 和 PDF 使用相同的封面、图表和表格配色。首页三张封面是固定季度的示例。
+报告默认随公司匹配主色、辅助色和版式。在本地版输入代码或从候选列表选择公司后，可以在「报告设置」查看色样。预览、离线 HTML 和 PDF 使用相同的封面、图表和表格配色。首页三张封面是固定季度的示例。
 
 - **公司配色**。内置 743 个证券代码的参考配色，包括部分跨市场上市的同一企业。9 类设计涵盖电路、流线、传统、极简、动感、金融、四色、零售和影音。配色以品牌视觉为参考，报告由工作室独立制作，未经各公司官方认证。
 - **自动衍生配色**。未收录的公司按名称中的行业线索选取风格，结合证券代码或名称稳定分配颜色。这个过程只在本地进行，不访问外部品牌服务。
@@ -48,7 +53,7 @@ python -m app.cli "示例企业" 2025Q4 --csv quarterly.csv --brand-color "#7143
 
 输出 JSON 包含 PDF 和 HTML 绝对路径、报告页数、公司、来源、任务 ID 和本地服务的相对路径。每次生成单独存档，同公司同季度的旧文件不会被覆盖。项目内的 [Codex 技能](skills/earnings-digest-pdf-reporter/SKILL.md) 也可调用新版流程。
 
-## 公司、季度与覆盖范围
+## 本地版公司、季度与覆盖范围
 
 | 输入示例 | 主要数据来源 | 注意事项 |
 | --- | --- | --- |
@@ -108,13 +113,17 @@ python scripts/verify_decks.py
 
 ## GitHub Pages
 
-[Pages 工作流](.github/workflows/pages.yml)在 `main` 的站点、报告模板、快照或构建代码更新时自动发布，也支持在 Actions 中手动运行。构建只发布 `dist/` 目录，使用临时数据目录离线生成每家公司最近 8 个可用季度的报告。站点不会访问本地服务、上传文件和生成历史。要更新报告期，请先[更新财报快照](#离线与数据更新)。
+[Pages 工作流](.github/workflows/pages.yml)在 `main` 的站点、报告模板、快照或构建代码更新时自动发布，也支持在 Actions 中手动运行。仅发布 `dist/`。示例报告从[内置快照](#离线与数据更新)离线生成，更新快照只影响示例。在线生成无需等待重新部署。
+
+[构建脚本](scripts/build_browser.py)下载并校验固定版本的 Pyodide、Jinja2、MarkupSafe 与 pdf-lib，将它们与选定的应用文件一同发布。在网页中，证券检索使用随站点发布的名录，浏览器只向东方财富的指定报表接口发送证券代码等查询参数。网页不访问本地服务，不向仓库写入报告或查询历史。取数失败时可检查浏览器是否允许访问 `datacenter.eastmoney.com` 和 `datacenter-web.eastmoney.com`。
 
 按快速开始安装 Python 依赖、Chromium 和中文字体后，可在本地验证同一套静态站点。
 
 ```bash
+python -m scripts.build_browser
 python -m scripts.build_pages
 python -m scripts.build_pages_pdfs
+python -m scripts.verify_pages
 python -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 

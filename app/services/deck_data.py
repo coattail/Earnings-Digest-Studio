@@ -14,12 +14,8 @@ import uuid
 from datetime import date
 from threading import Lock
 
-import httpx
-
 from ..config import BUNDLED_NVIDIA_SEGMENT_HISTORY_PATH, CACHE_DIR, ROOT_DIR
-from .local_data import normalize_calendar_quarter_input
 from .mainland import fetch_mainland, mainland_url
-from .market_data import enrich_market_rows, market_url, parse_tables
 from .quarter_facts import extract_quarters
 from .seed_data import QUARTER_FIXTURES
 
@@ -48,6 +44,8 @@ _LAST_REQUEST = 0.0
 
 
 def quarter(text: str) -> str:
+    from .local_data import normalize_calendar_quarter_input
+
     try:
         text = re.sub(r"第?([一二三四])季(度)?", lambda m: str("一二三四".index(m[1]) + 1) + "季度", text)
         normalized = normalize_calendar_quarter_input(text)
@@ -107,6 +105,8 @@ def parse_csv(content: bytes) -> list[dict]:
 
 
 def _fetch(url, *, sec=False):
+    import httpx
+
     global _LAST_REQUEST
     user_agent = "EarningsDigestStudio/1.0 (+https://github.com/coattail/Earnings-Digest-Studio)"
     headers = {
@@ -126,6 +126,10 @@ def _fetch(url, *, sec=False):
 
 
 def _load_rows(company, sec, refresh, disabled, mainland=False):
+    import httpx
+
+    from .market_data import enrich_market_rows, market_url, parse_tables
+
     cik = company.get("cik", "")
     if sec:
         if not re.fullmatch(r"\d{10}", cik):
@@ -265,6 +269,11 @@ def load_series(query, period, refresh=False, content=None):
             for r in rows:
                 if r["period"] <= period:
                     _supplement(company, r)
+    return select_series(company, rows, period, kind, url, state)
+
+
+def select_series(company, rows, period, kind, url, state):
+    """Select exactly the requested quarter, retaining its currency and prior history."""
     matched = [r for r in rows if r["period"] == period]
     if len(matched) != 1:
         raise ValueError(f"请确认 {period} 有且仅有一份可用季度报表。")

@@ -1,9 +1,12 @@
-'use strict';
+import {autocomplete, generate} from './generate.js';
 
 const $ = id => document.getElementById(id);
 const periodLabel = period => period.replace('Q', ' Q');
+const input = $('company');
+const form = $('generate-form');
 const frame = $('frame');
-let companies, company, report;
+const pdfButtons = [$('pdf'), $('reader-pdf')];
+let companies = [], report, task;
 let slides = [];
 let current = 0;
 
@@ -39,63 +42,182 @@ frame.addEventListener('load', () => {
   $('loading').hidden = true;
 });
 
-function selectPeriod(next) {
-  report = next;
-  const year = report.period.slice(0, 4);
-  $('selected-year').textContent = $('year').value = year;
-  for (const input of $('quarters').querySelectorAll('input')) {
-    input.checked = year + input.value === report.period;
-    input.disabled = !company.reports.some(r => r.period === year + input.value);
-  }
-  $('pdf').href = $('reader-pdf').href = report.url.replace(/\.html$/, '.pdf');
-  $('html').href = $('standalone').href = report.url;
-  $('reader-title').textContent = company.name + ' · ' + periodLabel(report.period);
-  $('prev').disabled = $('next').disabled = true;
-  $('page').textContent = '1 / ' + report.pages;
-  $('loading').textContent = '正在加载财报…';
-  $('loading').hidden = false;
-  slides = [];
-  current = 0;
-  // Replacing the embedded document keeps Back from desynchronizing the selection.
-  frame.contentWindow.location.replace(new URL(report.url, location.href).href);
-
+function setAddress(next) {
   const url = new URL(location.href);
-  if (report === companies[0].reports[0]) {
-    url.searchParams.delete('ticker');
-    url.searchParams.delete('period');
+  if (!next) {
+    for (const key of ['ticker', 'period', 'live']) url.searchParams.delete(key);
   } else {
-    url.searchParams.set('ticker', company.ticker);
-    url.searchParams.set('period', report.period);
+    url.searchParams.set('ticker', next.ticker);
+    url.searchParams.set('period', next.period);
+    if (next.live) url.searchParams.set('live', '1');
+    else url.searchParams.delete('live');
   }
   history.replaceState(null, '', url);
+}
+
+function display(next, defaultCover = false) {
+  if (report?.live) {
+    URL.revokeObjectURL(report.url);
+    if (report.pdf) URL.revokeObjectURL(report.pdf);
+  }
+  report = next;
+  slides = [];
+  current = 0;
+  const label = next.name + ' · ' + periodLabel(next.period);
+  $('report-info').textContent = label + '　/　' + (next.live ? next.source + ' · 在线生成' : 'SEC · 示例快照');
+  $('reader-title').textContent = label;
+  $('html').href = $('standalone').href = next.url;
+  $('html').download = next.ticker + '-' + next.period + '.html';
+  $('export-info').textContent = '';
+  for (const button of pdfButtons) {
+    button.href = next.live ? '#pdf' : next.url.replace(/\.html$/, '.pdf');
+    button.download = next.ticker + '-' + next.period + '.pdf';
+    button.removeAttribute('aria-disabled');
+  }
+  $('prev').disabled = $('next').disabled = true;
+  $('page').textContent = '1 / ' + next.pages;
+  $('loading').textContent = '正在加载财报…';
+  $('loading').hidden = false;
+  frame.contentWindow.location.replace(new URL(next.url, location.href).href);
+  setAddress(defaultCover ? null : next);
   for (const card of $('cards').children) {
-    if (card.dataset.url === report.url) card.setAttribute('aria-current', 'true');
+    if (card.dataset.url === next.url) card.setAttribute('aria-current', 'true');
     else card.removeAttribute('aria-current');
   }
 }
 
-function selectCompany(next, period) {
-  company = next;
-  $('company').value = $('ticker').textContent = company.ticker;
-  $('name').textContent = company.name;
-  $('logo').src = 'icons/' + company.ticker + '.svg';
-  const years = new Set(company.reports.map(r => r.period.slice(0, 4)));
-  $('year').replaceChildren(...Array.from(years, year => new Option(year, year)));
-  selectPeriod(company.reports.find(r => r.period === period) || company.reports[0]);
+for (const button of pdfButtons) button.onclick = async event => {
+  if (!report?.live || report.pdf) return;
+  event.preventDefault();
+  const target = report;
+  if (!slides.length || target.exporting) return;
+  target.exporting = true;
+  for (const node of pdfButtons) node.setAttribute('aria-disabled', 'true');
+  const note = $('reader').open ? $('reader-status') : $('export-info');
+  try {
+    note.textContent = '准备导出…';
+    const {createPDF} = await import('./export.js');
+    const file = await createPDF(frame.contentDocument, target, number => {
+      if (report !== target) throw Error('报告已切换');
+      note.textContent = '导出 PDF　' + number + ' / ' + target.pages;
+    });
+    if (report !== target) return;
+    target.pdf = URL.createObjectURL(file);
+    for (const node of pdfButtons) node.href = target.pdf;
+    note.textContent = '';
+    button.click();
+  } catch {
+    if (report !== target) return;
+    note.textContent = '直接导出失败，请单独打开报告后打印为 PDF。';
+  } finally {
+    if (report !== target) note.textContent = '';
+    target.exporting = false;
+    for (const node of pdfButtons) node.removeAttribute('aria-disabled');
+  }
+};
+
+function status(message = '', error = false) {
+  $('feedback').textContent = message;
+  $('feedback').classList.toggle('error', error);
 }
 
-$('company').onchange = event => selectCompany(companies.find(c => c.ticker === event.target.value));
-$('year').onchange = event => {
-  const matching = company.reports.filter(r => r.period.startsWith(event.target.value));
-  selectPeriod(matching.find(r => r.period.endsWith(report.period.slice(4))) || matching[0]);
-};
+function busy(value) {
+  $('generate').disabled = value;
+  $('generate').querySelector('span').textContent = value ? '正在生成财报' : '获取数据并生成财报';
+  $('cancel').hidden = !value;
+  form.setAttribute('aria-busy', String(value));
+}
+
+function cancel() {
+  task?.abort();
+  task = null;
+  busy(false);
+  status();
+}
+$('cancel').onclick = () => { cancel(); status('已取消本次生成。'); };
+
+const hideMatches = autocomplete(input, $('matches'), chooseInput);
+function chooseInput(code) {
+  cancel();
+  hideMatches();
+  input.value = code;
+  $('clear').hidden = !code;
+}
+input.addEventListener('input', () => {
+  cancel();
+  $('clear').hidden = !input.value;
+});
+$('clear').onclick = () => { chooseInput(''); input.focus(); };
+document.querySelectorAll('[data-code]').forEach(button => {
+  button.onclick = () => chooseInput(button.dataset.code);
+});
+
+const now = new Date();
+const thisYear = now.getFullYear();
+const thisQuarter = Math.floor(now.getMonth() / 3) + 1;
+for (let year = thisYear; year >= 1990; year--) $('year').add(new Option(year, year));
 for (const value of ['Q1', 'Q2', 'Q3', 'Q4']) {
   const label = document.createElement('label');
   label.innerHTML = '<input type="radio" name="quarter" value="' + value + '"><span>' + value + '</span>';
   $('quarters').append(label);
 }
-$('quarters').onchange = event => {
-  selectPeriod(company.reports.find(r => r.period === $('year').value + event.target.value));
+
+function setPeriod(period) {
+  $('selected-year').textContent = $('year').value = period.slice(0, 4);
+  const limit = Number($('year').value) === thisYear ? thisQuarter : 4;
+  for (const radio of form.elements.quarter) {
+    const q = Number(radio.value[1]);
+    radio.disabled = q > limit;
+    radio.checked = q === Math.min(limit, Number(period.at(-1)));
+  }
+}
+setPeriod(thisQuarter === 1 ? (thisYear - 1) + 'Q4' : thisYear + 'Q' + (thisQuarter - 1));
+$('year').onchange = () => {
+  cancel();
+  setPeriod($('year').value + form.elements.quarter.value);
+};
+$('quarters').onchange = cancel;
+
+function selectCompany(c, period) {
+  chooseInput(c.ticker);
+  setPeriod(period);
+  display({...c.reports.find(r => r.period === period), ticker: c.ticker, name: c.name});
+}
+
+form.onsubmit = async event => {
+  event.preventDefault();
+  if (task) return;
+  hideMatches();
+  const code = input.value.trim();
+  const period = $('year').value + form.elements.quarter.value;
+  if (!code) {
+    status('请输入公司名称或股票代码。', true);
+    input.focus();
+    return;
+  }
+  const controller = new AbortController();
+  task = controller;
+  busy(true);
+  status('准备查询 ' + periodLabel(period) + ' 的财务数据…');
+  try {
+    const result = await generate(code, period, controller.signal, status);
+    if (task !== controller) return;
+    const {html, ...metadata} = result;
+    const url = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
+    display({...metadata, live: true, url});
+    input.value = result.ticker;
+    status('已生成 ' + result.name + ' ' + periodLabel(period) + ' 财报，共 ' + result.pages + ' 页。');
+  } catch (error) {
+    if (task !== controller) return;
+    status(error.message || '未能获取所选季度的财报，请重新查询。', true);
+    if (report) $('report-info').textContent = '保留上次预览　/　' + report.name + ' · ' + periodLabel(report.period) +
+      (report.live ? ' · 在线生成' : ' · SEC 示例');
+  } finally {
+    if (task === controller) {
+      task = null;
+      busy(false);
+    }
+  }
 };
 
 $('prev').onclick = () => showPage(current - 1);
@@ -112,7 +234,7 @@ $('open-slide').onclick = $('expand').onclick = () => {
   $('document').contentWindow.location.replace($('standalone').href + '#p' + (current + 1));
 };
 $('document').onload = () => {
-  // Keep SEC filings out of the embedded viewer.
+  // Keep source documents out of the embedded viewer.
   for (const link of $('document').contentDocument?.links || []) link.target = '_blank';
 };
 $('reader').onclose = () => $('document').contentWindow.location.replace('about:blank');
@@ -145,7 +267,7 @@ function createCard(c, r) {
   const card = document.createElement('button');
   card.className = 'card';
   card.dataset.url = r.url;
-  if (r.url === report.url) card.setAttribute('aria-current', 'true');
+  if (r.url === report?.url) card.setAttribute('aria-current', 'true');
   card.innerHTML = `
     <span class="card-head">
       <img alt="" src="icons/${c.ticker}.svg">
@@ -186,15 +308,31 @@ function filterLibrary() {
 }
 
 async function init() {
+  const params = new URLSearchParams(location.search);
+  const ticker = params.get('ticker');
+  const period = params.get('period');
+  const live = params.get('live') === '1' && /^[A-Z0-9.-]{1,16}$/.test(ticker || '') &&
+    /^(19\d{2}|20\d{2})Q[1-4]$/.test(period || '') && Number(period.slice(0, 4)) >= 1990 &&
+    period <= thisYear + 'Q' + thisQuarter;
+  if (live) {
+    chooseInput(ticker);
+    setPeriod(period);
+    $('loading').textContent = '正在获取指定报告…';
+    form.requestSubmit();
+  }
   const response = await fetch('manifest.json');
   if (!response.ok) throw Error(response.statusText);
   companies = (await response.json()).companies;
-  for (const c of companies) $('company').add(new Option(c.name + '  ' + c.ticker, c.ticker));
   const periods = new Set(companies.flatMap(c => c.reports.map(r => r.period)));
   for (const p of [...periods].sort().reverse()) $('filter').add(new Option(periodLabel(p), p));
-  const params = new URLSearchParams(location.search);
-  selectCompany(companies.find(c => c.ticker === params.get('ticker')) || companies[0], params.get('period'));
-  $('company').disabled = $('year').disabled = false;
+  if (!report) {
+    const match = companies.find(c => c.ticker === ticker && c.reports.some(r => r.period === period));
+    if (match && !live && !task && !input.value) selectCompany(match, period);
+    else {
+      const first = companies[0];
+      display({...first.reports[0], ticker: first.ticker, name: first.name}, true);
+    }
+  }
   $('filter').onchange = $('query').oninput = filterLibrary;
   $('reset').onclick = () => {
     $('query').value = $('filter').value = '';
@@ -207,6 +345,5 @@ async function init() {
 init().catch(error => {
   console.error(error);
   $('error').hidden = false;
-  $('loading').textContent = '未能加载财报';
-  $('name').textContent = '暂无数据';
+  if (!report) $('loading').textContent = '未能加载示例，仍可输入代码生成报告。';
 });
