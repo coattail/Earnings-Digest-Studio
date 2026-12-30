@@ -88,4 +88,4 @@ python -m unittest discover -s tests
 python scripts/verify_decks.py
 ```
 
-第二条命令会在临时目录中离线生成三份真实 PDF，检查文字、来源链接、页数及宽高比。
+第二条命令会在临时目录中离线生成四份真实 PDF，检查文字、来源链接、页数及宽高比，包含历史季度多份申报文件的排版测试。

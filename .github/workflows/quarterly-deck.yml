@@ -24,7 +24,7 @@ jobs:
           python -m pip install -e .
           python -m playwright install --with-deps chromium
           sudo apt-get install -y fonts-noto-cjk
-      - name: Run regression tests and render three offline decks
-        run: |
-          python -m unittest discover -s tests
-          python scripts/verify_decks.py
+      - name: Run regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Render and inspect offline PDFs
+        run: python -u scripts/verify_decks.py

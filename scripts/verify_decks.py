@@ -19,18 +19,26 @@ def main():
 
         sample = Path(root) / "custom.csv"
         sample.write_text(TEMPLATE, encoding="utf-8-sig")
-        for company, source in [("英伟达", None), ("AAPL", None), ("测试公司", sample)]:
-            result = run(company, "2025Q4", 12, csv_path=source)
+        cases = [
+            ("英伟达", "2025Q4", None),
+            ("AAPL", "2025Q4", None),
+            ("测试公司", "2025Q4", sample),
+            ("NVDA", "2021Q4", None),  # Seven source links, including later comparative filings.
+        ]
+        for company, period, source in cases:
+            result = run(company, period, 12, csv_path=source)
             pdf = PdfReader(result["pdf_path"])
             assert len(pdf.pages) == result["page_count"] >= 12
             assert all(len(page.extract_text().strip()) > 20 for page in pdf.pages)
             html = Path(result["html_path"]).read_text(encoding="utf-8")
-            assert "Namespace(" not in html and "2025Q4" in html
+            assert "Namespace(" not in html and period in html
             if not source:
                 assert any(page.get("/Annots") for page in pdf.pages)
             if company == "英伟达":
                 assert "681.27" in pdf.pages[0].extract_text()
-            print(company, len(pdf.pages), "pages OK")
+            if company == "NVDA":
+                assert len(pdf.pages[-1].get("/Annots", [])) >= 7
+            print(company, period, len(pdf.pages), "pages OK")
 
 
 if __name__ == "__main__":

@@ -186,7 +186,7 @@ def _links(series, cur, history):
             if not accession or not re.fullmatch(r"\d{10}-\d{2}-\d{6}", accession):
                 continue
             url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-', '')}/{accession}-index.html"
-            add(f"{cur['form']}  ·  {cur['filed']}" if not links else "差额计算所用申报文件", url, accession)
+            add(f"{cur['form']}  ·  {cur['filed']}" if not links else "补充申报文件", url, accession)
         if cur.get("release"):
             add("公司业绩公告", cur["release"]["url"], cur["release"]["date"] + "  ·  业务拆分及补充披露")
         add("SEC Companyfacts", series["url"], f"CIK {cik:010d}  ·  XBRL 历史财务数据")
@@ -762,14 +762,23 @@ def build_model(series, window=12):
         )
     if cur.get("notes"):
         methods.append(("科目说明", " ".join(cur["notes"][:2])))
-    add(
-        "sources",
-        "来源与方法",
-        "数据来源与计算口径",
-        "点击来源名称可查看对应材料。" if series["url"] else "仅使用本次导入的数据，未访问外部财务数据源。",
-        links=_links(series, cur, history),
-        methods=methods,
-    )
+    # A historical quarter may draw on many later comparative disclosures.
+    # Balance pages so the last one is not left with a single citation.
+    links = _links(series, cur, history)
+    source_pages = max(1, (len(links) + 7) // 8)
+    for i in range(source_pages):
+        start = i * len(links) // source_pages
+        end = (i + 1) * len(links) // source_pages
+        suffix = f"  ·  {i + 1} / {source_pages}" if source_pages > 1 else ""
+        add(
+            "sources",
+            "来源与方法",
+            "数据来源与计算口径" + suffix,
+            "点击来源名称可查看对应材料。" if series["url"] else "仅使用本次导入的数据，未访问外部财务数据源。",
+            links=links[start:end],
+            offset=start,
+            methods=methods,
+        )
     if series["source"] == "东方财富":
         for slide in pages:
             if slide["chapter"] == "财务摘要":

@@ -60,6 +60,22 @@ class DeckTest(unittest.TestCase):
         self.assertIn("pdf-export-full", build_pdf_export_html(html))
         self.assertNotIn("fast-overrides", build_pdf_export_html(html))
 
+    def test_historical_filings_preserve_every_source_across_pages(self):
+        series = load_series("NVDA", "2021Q4")
+        model = deck.build_model(series, 16)
+        soup = BeautifulSoup(deck.render(model), "html.parser")
+        self.assertEqual(len(soup.select(".sources-list.dense a")), 7)
+        filings = [f"0001045810-21-{n:06d}" for n in range(15)]
+        series["rows"][-1]["sources"] = {"revenue": filings}
+        soup = BeautifulSoup(deck.render(deck.build_model(series)), "html.parser")
+        sections = soup.select(".sources-list")
+        self.assertGreater(len(sections), 1)
+        self.assertTrue(all(len(s.select("a")) <= 8 for s in sections))
+        notes = [s.get_text() for s in soup.select(".sources-list small")]
+        self.assertTrue(set(filings).issubset(notes))
+        self.assertEqual([int(s.get_text()) for s in soup.select(".sources-list span")],
+                         list(range(1, len(notes) + 1)))
+
     def test_sparse_data_is_not_synthesized(self):
         body = "period,currency,revenue,net_income,capex,operating_cash_flow\n2024Q4,CNY,90,-4,7,9\n2025Q2,CNY,101,12,7,\n2025Q4,CNY,110,-7,6,2".encode()
         m = deck.build_model(load_series("新公司", "2025Q4", content=body))

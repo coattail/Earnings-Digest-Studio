@@ -86,12 +86,12 @@
       <div class="risks"><h3>影响指引兑现的因素</h3>
       {% for label,note in p.risks %}<div><strong>{{ label }}</strong><p>{{ note }}</p></div>{% endfor %}</div>
     {% elif p.kind == "sources" %}
-      <div class="sources-list">
+      <div class="sources-list{{ ' dense' if p.links|length > 5 else '' }}">
       {% for link in p.links %}
-      <div><span>0{{ loop.index }}</span><div>{% if link.url %}<a href="{{ link.url }}" rel="noopener noreferrer">{{ link.label }} ↗</a>{% else %}<strong>{{ link.label }}</strong>{% endif %}<small>{{ link.note }}</small></div></div>
+      <div><span>{{ '%02d'|format(p.offset + loop.index) }}</span><div>{% if link.url %}<a href="{{ link.url }}" rel="noopener noreferrer">{{ link.label }} ↗</a>{% else %}<strong>{{ link.label }}</strong>{% endif %}<small>{{ link.note }}</small></div></div>
       {% endfor %}
       </div>
-      <div class="methods">{% for label,note in p.methods %}<div><strong>{{ label }}</strong><p>{{ note }}</p></div>{% endfor %}<small>生成日期 {{ date }} · 本报告仅作财务研究参考。</small></div>
+      <div class="methods{{ ' dense' if p.methods|length > 3 else '' }}">{% for label,note in p.methods %}<div><strong>{{ label }}</strong><p>{{ note }}</p></div>{% endfor %}<small>生成日期 {{ date }} · 本报告仅作财务研究参考。</small></div>
     {% endif %}
     </div>
     <footer><span>{{ source }} · {{ state }}{% if cur.get("release") %} &nbsp; / &nbsp; 公司业绩公告{% endif %}</span><span class="push">{{ unit }} &nbsp; · &nbsp; {{ cur.currency }}</span><b>{{ '%02d'|format(loop.index) }} / {{ '%02d'|format(pages|length) }}</b></footer>
