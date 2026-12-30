@@ -168,6 +168,37 @@ class QuarterFactsTest(unittest.TestCase):
         self.assertEqual(row["revenue"], 29)
         self.assertNotIn("revenue", row["derived"])
 
+    def test_payment_network_nonoperating_interest_does_not_hide_revenue(self):
+        sales = flow("2020-04-01", "2020-06-30", 4837)
+        tags = {
+            "RevenueFromContractWithCustomerExcludingAssessedTax": unit(sales),
+            "InterestIncomeExpenseNet": unit(dict(sales, val=-67)),
+            "OperatingIncomeLoss": unit(dict(sales, val=2999)),
+            "CostsAndExpenses": unit(dict(sales, val=1838)),
+            "NetIncomeLoss": unit(dict(sales, val=2373)),
+        }
+        (row,) = rows(**tags)
+        self.assertEqual(row["revenue"], 4837)
+        self.assertIsNone(row["net_interest_income"])
+        tags["CostsAndExpenses"] = unit(dict(sales, val=1200))
+        self.assertIsNone(rows(**tags)[0]["revenue"])
+
+    def test_goods_sales_requires_consolidated_gross_profit_reconciliation(self):
+        sales = flow("2016-01-04", "2016-04-03", 17482)
+        tags = {
+            "SalesRevenueGoodsNet": unit(sales),
+            "CostOfGoodsSold": unit(dict(sales, val=5329)),
+            "GrossProfit": unit(dict(sales, val=12153)),
+            "NetIncomeLoss": unit(dict(sales, val=4292)),
+        }
+        (row,) = rows(**tags)
+        self.assertEqual(row["period"], "2016Q1")
+        self.assertEqual(row["revenue"], 17482)
+        self.assertEqual(row["concepts"]["revenue"], "SalesRevenueGoodsNet")
+        self.assertEqual(row["cost_of_revenue"], 5329)
+        tags["SalesRevenueGoodsNet"] = unit(dict(sales, val=13000))
+        self.assertIsNone(rows(**tags)[0]["revenue"])
+
     def test_debt_does_not_double_count_current_maturities(self):
         revenue = flow("2025-01-01", "2025-03-31", 25)
         end = {"end": "2025-03-31", "val": 10}

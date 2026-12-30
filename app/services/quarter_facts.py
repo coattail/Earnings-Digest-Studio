@@ -30,6 +30,9 @@ _FLOWS = {
     "gross_profit": ("GrossProfit",),
     "cost_of_revenue": ("CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfSales"),
     "operating_income": ("OperatingIncomeLoss", "ProfitLossFromOperatingActivities"),
+    "_goods_sales": ("SalesRevenueGoodsNet",),
+    "_goods_cost": ("CostOfGoodsSold",),
+    "_costs_and_expenses": ("CostsAndExpenses",),
     "net_income": ("NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent", "ProfitLoss"),
     "eps": ("EarningsPerShareDiluted", "DilutedEarningsLossPerShare", "EarningsPerShareBasicAndDiluted"),
     "research_development": ("ResearchAndDevelopmentExpense",),
@@ -249,8 +252,28 @@ def _complete(items: dict[str, _Fact]) -> list[str]:
         notes.append("后续文件中的同期比较值与当期累计数据有差异，单季数采用当期披露的累计差额。")
         if "eps" in items and not items["eps"].rank()[0]:
             items.pop("eps")  # The only available EPS may be on the later basis.
+
+    def reconciles(total: str, first: str, second: str) -> bool:
+        if not all(k in items for k in (total, first, second)):
+            return False
+        amount = items[total].value
+        return abs(amount - items[first].value - items[second].value) <= abs(amount) * 0.001
+
+    # Goods revenue alone can be a partial product line. Older filings
+    # sometimes use it for total sales. Verify against consolidated profit.
+    if "revenue" not in items and reconciles("_goods_sales", "gross_profit", "_goods_cost"):
+        items["revenue"] = items["_goods_sales"]
+        items["cost_of_revenue"] = items["_goods_cost"]
     revenue = items.get("revenue")
     contracted = revenue and "Contract" in revenue.concept
+    # Payment networks and other non-banks may report interest in the
+    # nonoperating section. Keep verified operating revenue in that case.
+    if (
+        "noninterest_income" not in items
+        and "net_interest_income" in items
+        and reconciles("revenue", "operating_income", "_costs_and_expenses")
+    ):
+        items.pop("net_interest_income")
     if "net_interest_income" in items and (not revenue or contracted):
         # A bank's ASC 606 fees alone are not its total revenue.
         items.pop("revenue", None)
